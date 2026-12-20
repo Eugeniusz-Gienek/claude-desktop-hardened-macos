@@ -293,6 +293,8 @@ The command line is the app's own program. To use it as **claude-sandbox**, link
 - The names of other processes and this Mac's hardware and computer name are visible.
 - Files in Claude's home folder and the workspaces were written by the app. Anything it writes, such as scripts, Makefiles or git hooks, runs without the sandbox when you execute it yourself. Review it first. Opening such a folder in Finder lets Quick Look and Spotlight read the files outside the sandbox.
 - Cowork's virtual machine runs outside the sandbox (see Cowork).
+- macOS attributes Claude's requests for Accessibility and Screen Recording (needed for computer use) to Claude Hardened. Granting them lets programs in the sandbox see and control everything on your screen, Terminal included, which removes the sandbox in practice. Grant them only when you need computer use, and remove them in System Settings afterwards.
+- Features of Claude that act outside the app are expected not to work in the sandbox, for example Claude in Chrome (which connects Claude to your own Chrome with your sign-ins) and installing artifacts as Mac apps. If one of them works, please report it: it would be a way out of the sandbox.
 - The unconfined app can still be started from its own icon (see Start at login and the Claude icon).
 - Claude Hardened is signed ad-hoc unless built with a Developer ID; macOS then asks once before the first start, and permissions granted in System Settings may need to be granted again after an update of Claude Hardened.
 

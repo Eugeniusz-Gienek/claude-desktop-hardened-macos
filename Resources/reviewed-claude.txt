@@ -10,3 +10,4 @@
 # only after you accept the shown differences once.
 #
 # fingerprint (SHA-256)                                            # Claude version
+6dac625fd5ed452f4087a809b7d4e39ad60d97a4e6895d8d11adbbb9eca38497  # Claude 19.39161.4 (December 2026)

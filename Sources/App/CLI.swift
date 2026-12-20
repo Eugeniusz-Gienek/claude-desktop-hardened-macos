@@ -272,7 +272,7 @@ enum CLI {
             print("no Claude sandbox is running")
             return 0
         }
-        let marker = ProfileBuilder.markerPath(rec.nonce)
+        let marker = ProfileBuilder.markerPath(rec.nonce, base: paths.base)
         // Claude's own process counts when it still runs the Claude executable
         // (its process ID could belong to another program by now).
         var roots: [pid_t] = []
@@ -289,6 +289,8 @@ enum CLI {
             usleep(200_000)
         }
         try? FileManager.default.removeItem(atPath: paths.state + "/session.json")
+        try? FileManager.default.removeItem(atPath: marker)
+        try? FileManager.default.removeItem(atPath: rec.check)
         print(n > 0 ? "Claude and its sandbox were stopped" : "no Claude sandbox is running")
         return 0
     }

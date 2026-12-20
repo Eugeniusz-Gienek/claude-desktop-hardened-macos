@@ -1093,6 +1093,17 @@ without the sandbox when you execute it yourself. Review it first.
 Opening such a folder in Finder lets Quick Look and Spotlight read the
 files outside the sandbox.</li>
 <li>Cowork’s virtual machine runs outside the sandbox (see Cowork).</li>
+<li>macOS attributes Claude’s requests for Accessibility and Screen
+Recording (needed for computer use) to Claude Hardened. Granting them
+lets programs in the sandbox see and control everything on your screen,
+Terminal included, which removes the sandbox in practice. Grant them
+only when you need computer use, and remove them in System Settings
+afterwards.</li>
+<li>Features of Claude that act outside the app are expected not to work
+in the sandbox, for example Claude in Chrome (which connects Claude to
+your own Chrome with your sign-ins) and installing artifacts as Mac
+apps. If one of them works, please report it: it would be a way out of
+the sandbox.</li>
 <li>The unconfined app can still be started from its own icon (see Start
 at login and the Claude icon).</li>
 <li>Claude Hardened is signed ad-hoc unless built with a Developer ID;

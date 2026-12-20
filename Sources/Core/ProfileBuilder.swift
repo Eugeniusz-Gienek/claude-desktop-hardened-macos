@@ -15,6 +15,11 @@ struct ProfileOptions {
     var proxyPort: Int?
     /// Random text that marks this sandbox, see markerPath.
     var nonce: String
+    /// The launcher's folder (~/Library/ClaudeHardened), where the marker
+    /// files of the sandbox check are.
+    var base: String = ""
+    /// The file this sandbox may read, see checkPath.
+    var checkPath: String? = nil
     /// Microphone allowed for this start (CLAUDE_MIC=allow or a session grant).
     var micAllowed: Bool
     /// Opening links and files with other apps allowed for this start.
@@ -30,10 +35,14 @@ struct ProfileOptions {
 }
 
 enum ProfileBuilder {
-    /// A path only this sandbox denies. The launcher asks macOS whether a
-    /// process may read it (sandbox_check): a process that may not is in this
-    /// sandbox. Nothing is ever created there.
-    static func markerPath(_ nonce: String) -> String { "/private/var/empty/.claude-hardened-\(nonce)" }
+    /// Two files decide whether a process is in this sandbox (the launcher
+    /// asks macOS with sandbox_check): this sandbox may not read the marker
+    /// file and may read the check file. Unconfined processes may read both,
+    /// processes in other sandboxes may read neither. Both files exist, so
+    /// the answer comes from the rules, not from a missing file.
+    static func membershipDir(base: String) -> String { base + "/membership" }
+    static func markerPath(_ nonce: String, base: String) -> String { membershipDir(base: base) + "/marker-\(nonce)" }
+    static func checkPath(_ token: String, base: String) -> String { membershipDir(base: base) + "/check-\(token)" }
 
     static func q(_ s: String) -> String { "\"\(s)\"" }
 
@@ -98,6 +107,8 @@ enum ProfileBuilder {
         add("(deny file-read*")
         for h in hidden { add("  " + h) }
         p[p.count - 1] += ")"
+        add(";; Programs may see that the cache and temporary folders exist (not what is in them).")
+        add("(allow file-read-metadata (regex #\"^/private/var/folders/[^/]+/[^/]+/[CT]$\"))")
 
         var visible = [plan.privateHome] + plan.shared.map { $0.path }
         if let k = plan.keychainDir { visible.append(k) }
@@ -364,7 +375,8 @@ enum ProfileBuilder {
         add("(deny file-read* file-write* (subpath \(q(paths.state))) (subpath \(q(paths.diagnostics)))")
         add("  (regex #\"^\(rx(paths.userConfig))\"))")
         add(";; Marker of this sandbox (see the launcher's sandbox check).")
-        add("(deny file-read-data (literal \(q(markerPath(o.nonce)))))")
+        add("(deny file-read-data (literal \(q(markerPath(o.nonce, base: o.base.isEmpty ? paths.base : o.base)))))")
+        if let c = o.checkPath { add("(allow file-read* (literal \(q(c))))") }
         return p.joined(separator: "\n") + "\n"
     }
 }

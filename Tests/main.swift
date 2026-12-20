@@ -254,7 +254,14 @@ func testSharePlanAndProfile() {
         check(!profile.contains("network-bind"), "servers may bind any address")
         check(profile.contains("(deny lsopen)") && profile.contains("(deny job-creation)") && profile.contains("(deny appleevent-send)"), "launch rules")
         check(profile.contains("(deny device-microphone)") && profile.contains("(deny device-camera)"), "device rules")
-        check(profile.contains("(deny file-read-data (literal \"/private/var/empty/.claude-hardened-abc123\"))"), "marker")
+        check(profile.contains("(deny file-read-data (literal \"\(paths.base)/membership/marker-abc123\"))"), "marker")
+        check(profile.contains("(allow file-read-metadata (regex #\"^/private/var/folders/[^/]+/[^/]+/[CT]$\"))"), "cache folders visible, not their contents")
+        var withCheck = ProfileOptions(proxyPort: 40123, nonce: "abc123", micAllowed: false, openAllowed: false)
+        withCheck.checkPath = paths.base + "/membership/check-x"
+        let checked = ProfileBuilder.build(settings: s, paths: paths, plan: plan, options: withCheck)
+        if let m = checked.range(of: "/membership/marker-abc123"), let c = checked.range(of: "(allow file-read* (literal \"\(paths.base)/membership/check-x\"))") {
+            check(c.lowerBound > m.lowerBound && checked.hasSuffix("check-x\"))\n"), "check file readable, as the last rule")
+        } else { check(false, "membership rules present") }
         check(profile.contains("(subpath \"\(paths.state)\")"), "state protected")
         check(!profile.contains("xpc-service-name"), "cowork allowed by default")
         check(profile.contains("(deny file-read* file-write* (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\"))")

@@ -73,7 +73,7 @@ final class SandboxSession {
         self.plan = try SharePlan.make(settings: settings, paths: paths)
         self.policy = NetPolicy(mode: settings.network)
         self.nonce = SandboxSession.randomToken()
-        self.checkPath = "/private/var/empty/.claude-hardened-check-" + SandboxSession.randomToken()
+        self.checkPath = ProfileBuilder.checkPath(SandboxSession.randomToken(), base: paths.base)
         warnings = plan.warnings
     }
 
@@ -83,7 +83,19 @@ final class SandboxSession {
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
-    var markerPath: String { ProfileBuilder.markerPath(nonce) }
+    var markerPath: String { ProfileBuilder.markerPath(nonce, base: paths.base) }
+
+    /// Creates the two files of the sandbox check (see ProfileBuilder.markerPath).
+    private func createMembershipFiles() throws {
+        try FileSystem.makePrivateDirectory(ProfileBuilder.membershipDir(base: paths.base))
+        try FileSystem.writeString("", to: markerPath, mode: 0o644)
+        try FileSystem.writeString("", to: checkPath, mode: 0o644)
+    }
+
+    private func removeMembershipFiles() {
+        try? FileManager.default.removeItem(atPath: markerPath)
+        try? FileManager.default.removeItem(atPath: checkPath)
+    }
 
     // MARK: - Preparing
 
@@ -182,6 +194,8 @@ final class SandboxSession {
         var opts = ProfileOptions(proxyPort: proxy?.port, nonce: nonce, micAllowed: micAllowed, openAllowed: openAllowed)
         if settings.sshAgent, let sock = SandboxSession.sshAgentSocket() { opts.sshAgentSocket = sock }
         opts.reducedProcessIsolation = reducedProcessIsolation
+        opts.base = paths.base
+        opts.checkPath = checkPath
         profileText = ProfileBuilder.build(settings: settings, paths: paths, plan: plan, options: opts)
         try FileSystem.writeString(profileText, to: paths.profileFile)
     }
@@ -281,6 +295,7 @@ final class SandboxSession {
     func prepare() throws {
         try FileSystem.makePrivateDirectory(paths.state)
         try prepareHome()
+        try createMembershipFiles()
         try startProxy()
         try writeProfile()
         // Sandbox rules are not supported by Apple and can change with a macOS
@@ -410,6 +425,7 @@ final class SandboxSession {
         guard running else { return }
         running = false
         proxy?.stop()
+        removeMembershipFiles()
         try? FileManager.default.removeItem(atPath: paths.state + "/session.json")
         Log.audit.write("sandbox ended")
         onEnded?(status)
@@ -440,6 +456,7 @@ final class SandboxSession {
     /// manager quits while Claude still runs: Claude loses its network).
     func detach() {
         proxy?.stop()
+        removeMembershipFiles()
     }
 
     // MARK: - Processes in this sandbox
@@ -513,9 +530,10 @@ final class SandboxSession {
     func membershipReport() -> String {
         var buf = [CChar](repeating: 0, count: 512)
         _ = ch_sandbox_debug(claudePID, markerPath, &buf, Int32(buf.count))
+        let check = ch_sandbox_denies_read(claudePID, checkPath)
         let byMacOS = SandboxSession.processes(marker: markerPath, check: checkPath).count
         let all = processesInSandbox().count
-        return "marker check for Claude (process \(claudePID)): \(String(cString: buf)); processes found by macOS's answer: \(byMacOS), with the descendants of the started processes: \(all)"
+        return "marker check for Claude (process \(claudePID)): \(String(cString: buf)); check file: answer \(check) (0 expected); processes found by macOS's answer: \(byMacOS), with the descendants of the started processes: \(all)"
     }
 
     static func path(of pid: pid_t) -> String? {

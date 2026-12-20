@@ -161,7 +161,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var oldSandbox = false
         if let d = FileManager.default.contents(atPath: paths.state + "/session.json"),
            let rec = try? JSONDecoder().decode(SessionRecord.self, from: d) {
-            oldSandbox = ch_sandbox_denies_read(other.processIdentifier, ProfileBuilder.markerPath(rec.nonce)) == 1
+            oldSandbox = ch_sandbox_denies_read(other.processIdentifier, ProfileBuilder.markerPath(rec.nonce, base: paths.base)) == 1
                 && ch_sandbox_denies_read(other.processIdentifier, rec.check) == 0
         }
         let text = oldSandbox

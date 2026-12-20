@@ -46,6 +46,7 @@ Please note the macOS version (Apple menu > About This Mac) and whether the Mac 
 5. Ask Claude Code to start the same server without `--bind 127.0.0.1` (it then listens on all addresses). Expected: within a few seconds a notice says the server is reachable from your network; **Stop It** ends the server.
 6. Ask Claude Code to run `open -a Calculator`. Expected: refused; Calculator does not start.
 7. Note any message "A program wanted a terminal" from the shield, with what you were doing at the time. Pseudo-terminals are off by default (see "Terminals" in the documentation); this shows whether your work needs them.
+8. If you use Claude in Chrome or install artifacts as Mac apps: try them once and note whether they work. They are expected not to work in the sandbox; if one does, please report it.
 
 ## 5. Cowork
 
