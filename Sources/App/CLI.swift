@@ -273,9 +273,17 @@ enum CLI {
             return 0
         }
         let marker = ProfileBuilder.markerPath(rec.nonce)
+        // Claude's own process counts when it still runs the Claude executable
+        // (its process ID could belong to another program by now).
+        var roots: [pid_t] = []
+        if let s = try? ConfigLoader.load(paths: paths), let info = try? ClaudeAppInfo.read(s.app),
+           let path = SandboxSession.path(of: rec.claudePID),
+           path == info.executable || path == FileSystem.canonicalPath(info.executable) {
+            roots.append(rec.claudePID)
+        }
         var n = 0
         for _ in 0..<5 {
-            let pids = SandboxSession.processes(marker: marker, check: rec.check)
+            let pids = SandboxSession.processes(marker: marker, check: rec.check, roots: roots)
             if pids.isEmpty { break }
             for p in pids { kill(p, SIGKILL); n += 1 }
             usleep(200_000)

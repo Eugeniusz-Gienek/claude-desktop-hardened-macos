@@ -10,6 +10,10 @@
 /// The check is not reported as a violation in the system log.
 int ch_sandbox_denies_read(pid_t pid, const char *path);
 
+/// As ch_sandbox_denies_read, and describes into `buf` how macOS answered
+/// (for the smoke test and diagnostics).
+int ch_sandbox_debug(pid_t pid, const char *path, char *buf, int size);
+
 /// 1 if the process runs in any sandbox, 0 if not, -1 on error.
 int ch_is_sandboxed(pid_t pid);
 

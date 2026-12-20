@@ -264,9 +264,16 @@ func testSharePlanAndProfile() {
         check(profile.contains("(deny mach-task-name)"), "task name ports denied")
         // Every program looks up its own process record when it starts; the
         // rule on other processes must not cover the process itself.
-        if let deny = profile.range(of: "(deny process-info-pidinfo"), let selfAllow = profile.range(of: "(allow process-info* (target self))") {
-            check(selfAllow.lowerBound > deny.lowerBound, "own process record allowed after the rule on other processes")
+        // macOS lets a deny of named operations win over a later allow of
+        // process-info*, so the allows must name the same operations.
+        let ops = "process-info-pidinfo process-info-pidfdinfo process-info-pidfileportinfo\n  process-info-setcontrol process-info-dirtycontrol process-info-rusage process-info-codesignature"
+        if let deny = profile.range(of: "(deny " + ops + ")"), let selfAllow = profile.range(of: "(allow " + ops + " (target self))"),
+           let sameAllow = profile.range(of: "(allow " + ops + " (target same-sandbox))") {
+            check(selfAllow.lowerBound > deny.lowerBound && sameAllow.lowerBound > deny.lowerBound,
+                  "own process record allowed after the rule on other processes")
         } else { check(false, "process-info rules present") }
+        check(!profile.contains("(allow process-info*"), "no wildcard allow, which macOS would not apply")
+        check(profile.contains("(global-name-regex #\"^Q6L2SF6YDW\\.com\\.anthropic\\.\")"), "team-prefixed services of the app (Chromium rendezvous)")
         check(profile.contains("(allow signal (target self))") && profile.contains("(allow mach-priv-task-port (target self))"), "signals and task port to itself")
         var reducedOpts = ProfileOptions(proxyPort: 40123, nonce: "r", micAllowed: false, openAllowed: false)
         reducedOpts.reducedProcessIsolation = true

@@ -48,6 +48,8 @@ final class SandboxSession {
     /// How the start-up check ended ("ok", or what went wrong).
     private(set) var selfTestResult = "not run"
     private var exitSource: DispatchSourceProcess?
+    /// Carries Claude's output to app.log (kept while Claude runs).
+    private var outputPipe: Pipe?
     private var listenerCache: (Date, Set<Int>) = (.distantPast, [])
     private let cacheLock = NSLock()
     /// Called on the main thread when Claude has ended (after any restart of
@@ -329,6 +331,17 @@ final class SandboxSession {
         FileSystem.append("---- \(ISO8601DateFormatter().string(from: Date())) Claude \(app.versionText) starts in the sandbox\n", to: paths.appLog)
         guard let out = FileHandle(forWritingAtPath: paths.appLog) else { throw HardenedError("cannot write \(paths.appLog)") }
         out.seekToEndOfFile()
+        // Claude's output reaches app.log through a pipe. Handing Claude the
+        // file itself would put a file of the hidden state folder into the
+        // sandbox; macOS then refuses even fstat() on it, and Node.js aborts
+        // when it checks its standard output at start (seen on macOS 26).
+        let pipe = Pipe()
+        pipe.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            out.write(d)
+        }
+        outputPipe = pipe
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
@@ -336,8 +349,8 @@ final class SandboxSession {
         p.environment = environment()
         p.currentDirectoryURL = URL(fileURLWithPath: plan.privateHome)
         p.standardInput = FileHandle.nullDevice
-        p.standardOutput = out
-        p.standardError = out
+        p.standardOutput = pipe
+        p.standardError = pipe
         p.terminationHandler = { [weak self] proc in
             let crashed = proc.terminationReason == .uncaughtSignal
             if crashed { Log.launcher.write("Claude process ended by signal \(proc.terminationStatus) (\(Shell.signalName(proc.terminationStatus)))") }
@@ -431,21 +444,78 @@ final class SandboxSession {
 
     // MARK: - Processes in this sandbox
 
+    // Which processes are in this sandbox: those macOS says are (they may not
+    // read this sandbox's marker path), and the descendants of the processes
+    // this session started in it, for a macOS version that does not answer
+    // such questions about other processes. Descendants that detach from
+    // their parent are found only the first way.
+
+    /// Further processes this session started in the sandbox (tests).
+    private var rootProcesses: [Process] = []
+
+    func addRoot(_ p: Process) { rootProcesses.append(p) }
+
+    /// The processes this session started in the sandbox that still run.
+    /// Foundation keeps a child's process ID until it has ended, so these IDs
+    /// cannot belong to another program; an adopted Claude is checked by path.
+    private func rootPIDs() -> [pid_t] {
+        var r = rootProcesses.filter { $0.isRunning }.map { $0.processIdentifier }
+        if let p = process, p.isRunning, p.processIdentifier == claudePID {
+            r.append(claudePID)
+        } else if claudePID > 0, let path = SandboxSession.path(of: claudePID),
+                  path == app.executable || path == FileSystem.canonicalPath(app.executable) {
+            r.append(claudePID)
+        }
+        return r
+    }
+
     func isInSandbox(_ pid: pid_t) -> Bool {
-        return ch_sandbox_denies_read(pid, markerPath) == 1 && ch_sandbox_denies_read(pid, checkPath) == 0
+        if ch_sandbox_denies_read(pid, markerPath) == 1 && ch_sandbox_denies_read(pid, checkPath) == 0 { return true }
+        let roots = Set(rootPIDs())
+        var p = pid
+        for _ in 0..<64 {
+            if roots.contains(p) { return true }
+            let parent = ch_parent_pid(p)
+            if parent <= 1 { return false }
+            p = parent
+        }
+        return false
     }
 
     func processesInSandbox() -> [pid_t] {
-        return SandboxSession.processes(marker: markerPath, check: checkPath)
+        return SandboxSession.processes(marker: markerPath, check: checkPath, roots: rootPIDs())
     }
 
-    static func processes(marker: String, check: String) -> [pid_t] {
+    static func processes(marker: String, check: String, roots: [pid_t] = []) -> [pid_t] {
         var buf = [pid_t](repeating: 0, count: 8192)
         let n = Int(ch_list_user_pids(&buf, Int32(buf.count)))
         let me = getpid()
-        return buf[0..<n].filter { p in
-            p != me && ch_sandbox_denies_read(p, marker) == 1 && ch_sandbox_denies_read(p, check) == 0
+        let all = buf[0..<n].filter { $0 != me }
+        var found = all.filter { ch_sandbox_denies_read($0, marker) == 1 && ch_sandbox_denies_read($0, check) == 0 }
+        guard !roots.isEmpty else { return found }
+        var children: [pid_t: [pid_t]] = [:]
+        for p in all {
+            let parent = ch_parent_pid(p)
+            if parent > 1 { children[parent, default: []].append(p) }
         }
+        let alive = Set(all)
+        var seen = Set(found)
+        var queue = roots.filter { alive.contains($0) }
+        while let p = queue.popLast() {
+            if !seen.contains(p) { seen.insert(p); found.append(p) }
+            queue += (children[p] ?? []).filter { !seen.contains($0) }
+        }
+        return found
+    }
+
+    /// How macOS answers the sandbox question about Claude's process, and how
+    /// many processes each way finds (smoke test and diagnostics).
+    func membershipReport() -> String {
+        var buf = [CChar](repeating: 0, count: 512)
+        _ = ch_sandbox_debug(claudePID, markerPath, &buf, Int32(buf.count))
+        let byMacOS = SandboxSession.processes(marker: markerPath, check: checkPath).count
+        let all = processesInSandbox().count
+        return "marker check for Claude (process \(claudePID)): \(String(cString: buf)); processes found by macOS's answer: \(byMacOS), with the descendants of the started processes: \(all)"
     }
 
     static func path(of pid: pid_t) -> String? {

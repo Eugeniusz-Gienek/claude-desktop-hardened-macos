@@ -100,7 +100,7 @@ done <<'RULES'
 (deny device-camera)
 (deny process-exec (literal "/usr/bin/open"))
 (deny mach-task-name)
-(allow process-info* (target self))
+(deny process-info-pidinfo)(allow process-info-pidinfo process-info-rusage (target self))
 (allow signal (target self))
 (allow mach-priv-task-port (target self))
 (deny file-mount)

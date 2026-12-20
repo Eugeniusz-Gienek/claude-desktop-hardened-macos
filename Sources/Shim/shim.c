@@ -18,6 +18,9 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 #include <netinet/in.h>
+#include <stdio.h>
+#include <mach/mach.h>
+#include <mach/mach_traps.h>
 
 #define CH_SANDBOX_FILTER_NONE 0
 #define CH_SANDBOX_FILTER_PATH 1
@@ -38,12 +41,72 @@ static int ch_no_report_flag(void) {
     return flag ? *flag : 0;
 }
 
-int ch_sandbox_denies_read(pid_t pid, const char *path) {
+typedef int (*ch_sandbox_check_token_fn)(audit_token_t token, const char *operation, int type, ...);
+
+static ch_sandbox_check_token_fn ch_sandbox_check_by_token(void) {
+    static ch_sandbox_check_token_fn fn = NULL;
+    static int looked = 0;
+    if (!looked) {
+        fn = (ch_sandbox_check_token_fn)dlsym(RTLD_DEFAULT, "sandbox_check_by_audit_token");
+        looked = 1;
+    }
+    return fn;
+}
+
+static int ch_audit_token(pid_t pid, audit_token_t *token) {
+    mach_port_t name = MACH_PORT_NULL;
+    if (task_name_for_pid(mach_task_self(), pid, &name) != KERN_SUCCESS) return -1;
+    mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+    kern_return_t kr = task_info(name, TASK_AUDIT_TOKEN, (task_info_t)token, &count);
+    mach_port_deallocate(mach_task_self(), name);
+    return kr == KERN_SUCCESS ? 0 : -1;
+}
+
+/// Asks macOS whether the process may read `path`, in three ways: by process
+/// ID without a log entry, by process ID, and by audit token. `how` tells
+/// which way answered (1, 2, 3; 0: none), `err` the last error.
+static int ch_check_read(pid_t pid, const char *path, int *how, int *err) {
     ch_sandbox_check_fn check = ch_sandbox_check();
-    if (!check) return -1;
-    int r = check(pid, "file-read-data", CH_SANDBOX_FILTER_PATH | ch_no_report_flag(), path);
-    if (r < 0) return -1;
-    return r ? 1 : 0;
+    int flag = ch_no_report_flag();
+    *how = 0;
+    *err = 0;
+    if (check) {
+        errno = 0;
+        int r = check(pid, "file-read-data", CH_SANDBOX_FILTER_PATH | flag, path);
+        if (r >= 0) { *how = 1; return r ? 1 : 0; }
+        *err = errno;
+        if (flag) {
+            errno = 0;
+            r = check(pid, "file-read-data", CH_SANDBOX_FILTER_PATH, path);
+            if (r >= 0) { *how = 2; return r ? 1 : 0; }
+            *err = errno;
+        }
+    }
+    ch_sandbox_check_token_fn bytoken = ch_sandbox_check_by_token();
+    audit_token_t token;
+    if (bytoken && ch_audit_token(pid, &token) == 0) {
+        errno = 0;
+        int r = bytoken(token, "file-read-data", CH_SANDBOX_FILTER_PATH | flag, path);
+        if (r >= 0) { *how = 3; return r ? 1 : 0; }
+        *err = errno;
+    }
+    return -1;
+}
+
+int ch_sandbox_denies_read(pid_t pid, const char *path) {
+    int how, err;
+    return ch_check_read(pid, path, &how, &err);
+}
+
+int ch_sandbox_debug(pid_t pid, const char *path, char *buf, int size) {
+    int how, err;
+    int r = ch_check_read(pid, path, &how, &err);
+    static const char *ways[] = { "none", "process ID without log entry", "process ID", "audit token" };
+    snprintf(buf, (size_t)size, "answer %d by %s (last error %d); sandbox_check %s, no-report flag 0x%x, "
+             "sandbox_check_by_audit_token %s; process sandboxed: %d",
+             r, ways[how], err, ch_sandbox_check() ? "found" : "missing", (unsigned)ch_no_report_flag(),
+             ch_sandbox_check_by_token() ? "found" : "missing", ch_is_sandboxed(pid));
+    return r;
 }
 
 int ch_is_sandboxed(pid_t pid) {
@@ -124,4 +187,5 @@ pid_t ch_parent_pid(pid_t pid) { (void)pid; return -1; }
 int ch_process_path(pid_t pid, char *buf, int size) { (void)pid; (void)buf; (void)size; return -1; }
 int ch_listening_ports(pid_t pid, int *ports, int max) { (void)pid; (void)ports; (void)max; return 0; }
 int ch_listeners(pid_t pid, struct ch_listener *out, int max) { (void)pid; (void)out; (void)max; return 0; }
+int ch_sandbox_debug(pid_t pid, const char *path, char *buf, int size) { (void)pid; (void)path; if (size > 0) buf[0] = 0; return -1; }
 #endif

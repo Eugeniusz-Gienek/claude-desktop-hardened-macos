@@ -609,6 +609,24 @@ def main():
         table(rows, cans, out)
         flush()
 
+        # How macOS combines a deny of named operations with later allows.
+        ops = ("process-info-pidinfo process-info-pidfdinfo process-info-pidfileportinfo process-info-setcontrol "
+               "process-info-dirtycontrol process-info-rusage process-info-codesignature")
+        forms = [
+            ("deny pidinfo, allow pidinfo for self", "(deny process-info-pidinfo)(allow process-info-pidinfo (target self))"),
+            ("deny pidinfo, allow process-info* for self", "(deny process-info-pidinfo)(allow process-info* (target self))"),
+            ("deny all named, allow all named for self", "(deny %s)(allow %s (target self))" % (ops, ops)),
+            ("deny process-info*, allow process-info* for self", "(deny process-info*)(allow process-info* (target self))"),
+            ("deny pidinfo, allow pidinfo same-sandbox", "(deny process-info-pidinfo)(allow process-info-pidinfo (target same-sandbox))"),
+        ]
+        form_cans = [c for c in cans if c[0] in ("sw_vers", "curl-ver", "defaults", "python", "node")]
+        form_rows = [(label, run_row(runner, form_cans, profile="(version 1)\n(allow default)\n" + rule + "\n"))
+                     for label, rule in forms]
+        out.append("")
+        out.append("== 1b. Forms of the rule on other processes (alone, on an empty profile)")
+        table(form_rows, form_cans, out)
+        flush()
+
         # Rules of sections that crash programs on their own, or whose
         # removal stops the crashes.
         empty = rows[1][1]

@@ -238,6 +238,9 @@ enum ProfileBuilder {
             add("(deny mach-lookup (global-name-regex #\"^\"))")
             var allows = ["(global-name-regex #\"^com\\.apple\\.\")"]
             allows += ownMachPrefixes.map { "(global-name-regex #\"^\(rx($0))\")" }
+            // Chromium names its process rendezvous after the app's team:
+            // Q6L2SF6YDW.com.anthropic.claudefordesktop.MachPortRendezvousServer.<pid>
+            if !s.teamID.isEmpty { allows.append("(global-name-regex #\"^\(rx(s.teamID))\\.com\\.anthropic\\.\")") }
             for m in s.machAllow {
                 if m.hasSuffix("*") { allows.append("(global-name-regex #\"^\(rx(String(m.dropLast())))\")") }
                 else { allows.append("(global-name \(q(m)))") }
@@ -275,7 +278,9 @@ enum ProfileBuilder {
             section("other processes")
             add(";; Signals, process details and task ports only within this sandbox. \"same-sandbox\"")
             add(";; does not include the process itself, which every program asks about when it")
-            add(";; starts (its logging needs its own process record), hence \"self\".")
+            add(";; starts (its logging needs its own process record), hence \"self\". The allow")
+            add(";; rules name the same operations as the deny rule: macOS lets a deny of a named")
+            add(";; operation win over a later allow written as process-info*.")
             if o.reducedProcessIsolation {
                 // Only rules that ran on macOS 15 and 26 without crashing any program.
                 add(";; Reduced process isolation: programs crashed on this macOS with the full")
@@ -288,10 +293,11 @@ enum ProfileBuilder {
                 add("(deny signal)")
                 add("(allow signal (target self))")
                 add("(allow signal (target same-sandbox))")
-                add("(deny process-info-pidinfo process-info-pidfdinfo process-info-pidfileportinfo")
-                add("  process-info-setcontrol process-info-dirtycontrol process-info-rusage process-info-codesignature)")
-                add("(allow process-info* (target self))")
-                add("(allow process-info* (target same-sandbox))")
+                let ops = "process-info-pidinfo process-info-pidfdinfo process-info-pidfileportinfo\n"
+                    + "  process-info-setcontrol process-info-dirtycontrol process-info-rusage process-info-codesignature"
+                add("(deny " + ops + ")")
+                add("(allow " + ops + " (target self))")
+                add("(allow " + ops + " (target same-sandbox))")
                 add("(deny mach-priv-task-port)")
                 add("(allow mach-priv-task-port (target self))")
                 add("(allow mach-priv-task-port (target same-sandbox))")

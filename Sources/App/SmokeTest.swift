@@ -78,6 +78,7 @@ enum SmokeTest {
             srv.standardOutput = FileHandle.nullDevice
             srv.standardError = FileHandle.nullDevice
             if (try? srv.run()) != nil {
+                ses.addRoot(srv)
                 var found: [Listener] = []
                 for _ in 0..<5 {
                     RunLoop.main.run(until: Date().addingTimeInterval(2))
@@ -92,6 +93,7 @@ enum SmokeTest {
             say("server check skipped: no python3 found")
         }
 
+        say("processes in the sandbox: \(ses.membershipReport())")
         let alive = !ended && kill(ses.claudePID, 0) == 0
         let procs = ses.processesInSandbox()
         let hosts = ses.proxy?.connectedHosts() ?? [:]
