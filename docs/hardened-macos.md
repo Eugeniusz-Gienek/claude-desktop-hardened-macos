@@ -30,6 +30,7 @@ Hardened mode moves the decision about what the app may reach out of the app and
 | Private home | mounted at your home path | separate folder; Claude sees it as its home (HOME) |
 | Workspaces | mounted at their real paths | visible at their real paths; links in Claude's home |
 | Network | own network namespace, nftables | filter proxy outside the sandbox; the profile allows only the proxy |
+| Servers inside | invisible to the network | reachable from the network when they listen on all addresses; the launcher notices them and offers to stop them |
 | Live network grants | kernel firewall, all protocols | in the proxy: HTTP, HTTPS, WebSocket and SOCKS5 clients |
 | Microphone | audio broker, granted live | macOS device rule; granting needs a restart of Claude |
 | Opening links | link service passes web links only | blocked, or allowed for a session; "Open Link from Clipboard" |
@@ -77,7 +78,9 @@ The mode is set with **CLAUDE_NETWORK**. To allow the local network for one sess
 
 How it works: the sandbox profile lets programs inside connect to exactly one address, the filter proxy that Claude Hardened runs on 127.0.0.1, plus the name resolver. Claude is started with this proxy as its proxy server, and the programs it starts get the usual proxy variables (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY). The proxy resolves names on this Mac, checks every address against the mode and your permissions, and connects to the address it checked, so a name that changes its answer in between cannot slip through. A program that ignores the proxy variables cannot reach the network at all; the sandbox refuses its connections.
 
-Servers that programs inside the sandbox start (development servers of Claude Code) may listen on any address, but accept connections only from this Mac, never from the network. They are reachable from inside through the filter, and from Claude's browser pane. Programs that connect to such a server directly and ignore the proxy variables (some test runners, database clients, older Node.js versions) need its port in **CLAUDE_SANDBOX_PORTS**; those ports are shared with this Mac, so a server you run outside on such a port is reachable from the sandbox too. **CLAUDE_SANDBOX_PORTS=( "\*" )** opens every port of this Mac, including this Mac's own services; use it only when needed.
+Servers that programs inside the sandbox start (development servers of Claude Code) may listen on any address. They are reachable from inside through the filter, and from Claude's browser pane. A server that listens on 127.0.0.1 (or ::1) is reachable from this Mac only. macOS's sandbox cannot restrict the address a server listens on, so a server that listens on all addresses (0.0.0.0 or ::, the default of many development servers and of Node.js) can be reached by other computers on your network too. Claude Hardened looks at the servers in the sandbox every few seconds and acts on such servers as **CLAUDE_NETWORK_SERVERS** says: **ask** (default) shows a notice that offers to stop the server, **stop** stops it at once, **allow** only records it in _sandbox.log_. The status window lists them under "Servers reachable from the network". The macOS firewall (System Settings > Network > Firewall) adds a second barrier: it asks before a program accepts connections from the network.
+
+Programs that connect directly to a server in the sandbox and ignore the proxy variables (some test runners, database clients, older Node.js versions) need its port in **CLAUDE_SANDBOX_PORTS**; those ports are shared with this Mac, so a server you run outside on such a port is reachable from the sandbox too. **CLAUDE_SANDBOX_PORTS=( "\*" )** opens every port of this Mac, including this Mac's own services; use it only when needed.
 
 Single devices or services on the local network can be allowed while the app runs, see the next section, or permanently with **CLAUDE_LAN_ALLOW**, for example a corporate proxy or a printer. Entries are addresses, networks or host names, each with an optional port.
 
@@ -206,6 +209,7 @@ System defaults are built into the app; a system-wide file can be placed at _/Li
 | CLAUDE_NETWORK | internet | internet, lan, host or none |
 | CLAUDE_LAN_ALLOW | ( ) | Local addresses or names allowed: ADDRESS[/PREFIX][:PORT] or NAME[:PORT] |
 | CLAUDE_SANDBOX_PORTS | ( ) | Ports on this Mac the sandbox may connect to directly (shared with this Mac); "*" for all |
+| CLAUDE_NETWORK_SERVERS | ask | Servers in the sandbox reachable from the network: ask, stop or allow |
 | CLAUDE_PROXY_PORT | chosen once | Port of the network filter on 127.0.0.1 |
 | CLAUDE_MIC | ask | Microphone: ask, allow or deny |
 | CLAUDE_CAMERA | 0 | Camera |
@@ -281,6 +285,7 @@ The command line is the app's own program. To use it as **claude-sandbox**, link
 - Apple has deprecated the sandbox-exec tool and does not support custom profiles. It works on current macOS and is widely used (Claude Code, Codex, Bazel), but a macOS update can change its behavior. The GitHub workflow of this project tests every build on several macOS versions.
 - Prompts for the microphone and for links come from macOS's log of refused operations, which only administrator accounts can follow. On other accounts, use the shield menu; the status window says when prompts are not available.
 - Live network grants work for programs that use the proxy settings (browsers, curl, git over HTTPS, Node.js with NODE_USE_ENV_PROXY, Python, most command-line tools). Other protocols to a local address, for example SSH to a server on your network, need a SOCKS-capable client or **CLAUDE_NETWORK=lan**.
+- A server in the sandbox that listens on all addresses can be reached from your network until it is stopped (see Network). The launcher notices it within a few seconds; servers that run only briefly, such as those of test suites, may not be noticed.
 - UDP is not available inside the sandbox apart from name resolution; WebRTC uses the proxy.
 - Java ignores the proxy variables; Claude Hardened passes the proxy to Java programs through JAVA_TOOL_OPTIONS, which makes every Java program print a line "Picked up JAVA_TOOL_OPTIONS" when it starts.
 - File dialogs and drag and drop only reach the workspace folders.
@@ -298,6 +303,9 @@ The command line is the app's own program. To use it as **claude-sandbox**, link
 
 **Canary file**
 :   Place a canary token, for example an AWS key from canarytokens.org, at _~/Library/ClaudeHardened/home/.aws/credentials_. The app has no reason to use it, and any use triggers an alert.
+
+**macOS firewall**
+:   Turn on the firewall in System Settings > Network > Firewall. macOS then asks before a program accepts connections from the network, which also covers servers in the sandbox that listen on all addresses.
 
 **Application firewall**
 :   Little Snitch, LuLu and similar tools show and limit where programs connect. With Claude Hardened, all of Claude's internet traffic leaves through Claude Hardened itself, so such a tool sees it under that name.

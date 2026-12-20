@@ -25,4 +25,15 @@ int ch_process_path(pid_t pid, char *buf, int size);
 /// TCP ports the process listens on (IPv4 and IPv6); returns the count.
 int ch_listening_ports(pid_t pid, int *ports, int max);
 
+/// A TCP socket a process listens on: its port and local address
+/// (family 4 with 4 bytes, or family 6 with 16 bytes).
+struct ch_listener {
+    int port;
+    int family;
+    unsigned char addr[16];
+};
+
+/// The TCP sockets the process listens on; returns the count.
+int ch_listeners(pid_t pid, struct ch_listener *out, int max);
+
 #endif

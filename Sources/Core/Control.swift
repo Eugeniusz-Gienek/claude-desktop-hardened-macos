@@ -52,6 +52,8 @@ struct StatusReport: Codable {
     var home: String
     var config: String
     var activeConnections: Int
+    /// Servers in the sandbox that other computers on the network can reach.
+    var networkServers: [String]? = nil
 
     /// The text of claude-sandbox status and of the status window.
     var text: String {
@@ -68,6 +70,9 @@ struct StatusReport: Codable {
         if !readOnly.isEmpty { t += "Shared read-only:\n" + readOnly.map { "  \($0)\n" }.joined() }
         t += "Permissions granted:\n" + (grants.isEmpty ? "  (none)\n" : grants.map { "  #\($0.id) \($0.target) - \($0.lifetime)\n" }.joined())
         t += "Recently blocked:\n" + (blocked.isEmpty ? "  (none)\n" : blocked.map { "  \($0.time) \($0.target) (\($0.kind))\n" }.joined())
+        if let ns = networkServers, !ns.isEmpty {
+            t += "Servers reachable from the network:\n" + ns.map { "  \($0)\n" }.joined()
+        }
         if !warnings.isEmpty { t += "Warnings:\n" + warnings.map { "  \($0)\n" }.joined() }
         t += "Configuration: \(config)\n"
         return t

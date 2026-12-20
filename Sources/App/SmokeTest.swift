@@ -49,6 +49,7 @@ enum SmokeTest {
             try? FileSystem.writeString(report, to: reportDir + "/summary.txt")
             return 1
         }
+        say("start-up check (a system program in the sandbox): \(ses.selfTestResult)")
         say("nested sandbox: \(ses.nestingWorks ? "works" : "refused"); Chromium's own sandbox: \(ses.chromiumSandbox ? "on" : "off")")
         say("Claude started (process \(ses.claudePID)); waiting \(seconds) seconds")
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
@@ -62,6 +63,35 @@ enum SmokeTest {
                            ses.processesInSandbox().count, hosts))
             }
         }
+        // The launcher's check for servers that other computers could reach
+        // (CLAUDE_NETWORK_SERVERS): a server on all addresses in the sandbox
+        // must show up in its scans.
+        var serversNoticed = true
+        let pythons = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+        if let py = pythons.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            let srv = Process()
+            srv.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+            srv.arguments = ["-f", paths.profileFile, py, "-I", "-c",
+                             "import socket, time\ns = socket.socket()\ns.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\ns.bind(('0.0.0.0', 18093))\ns.listen(4)\ntime.sleep(20)\n"]
+            srv.environment = ses.environment()
+            srv.currentDirectoryURL = URL(fileURLWithPath: ses.plan.privateHome)
+            srv.standardOutput = FileHandle.nullDevice
+            srv.standardError = FileHandle.nullDevice
+            if (try? srv.run()) != nil {
+                var found: [Listener] = []
+                for _ in 0..<5 {
+                    RunLoop.main.run(until: Date().addingTimeInterval(2))
+                    found += ses.scanListeners()
+                }
+                serversNoticed = found.contains { $0.port == 18093 && !$0.localOnly }
+                say("server on all addresses in the sandbox noticed by the launcher: \(serversNoticed ? "yes" : "NO")"
+                    + (found.isEmpty ? "" : " (" + found.map { "port \($0.port) on \($0.addressText)" }.joined(separator: ", ") + ")"))
+                srv.terminate()
+            }
+        } else {
+            say("server check skipped: no python3 found")
+        }
+
         let alive = !ended && kill(ses.claudePID, 0) == 0
         let procs = ses.processesInSandbox()
         let hosts = ses.proxy?.connectedHosts() ?? [:]
@@ -119,7 +149,9 @@ enum SmokeTest {
         say("sandbox refusals: \(groups.values.reduce(0, +)) in \(groups.count) kinds (see sandbox-denials.txt)")
         if !log.ok { say("log show failed: \(log.stderr)") }
         copyFiles(paths: paths, to: reportDir)
-        let ok = sig.ok && alive && reached && crashes.isEmpty
+        // The full rules must hold on the tested macOS versions: a start with
+        // reduced process isolation counts as a failure here.
+        let ok = sig.ok && alive && reached && crashes.isEmpty && ses.selfTestResult == "ok" && serversNoticed
         say(ok ? "RESULT: PASS" : "RESULT: FAIL")
         try? FileSystem.writeString(report, to: reportDir + "/summary.txt")
         return ok ? 0 : 1

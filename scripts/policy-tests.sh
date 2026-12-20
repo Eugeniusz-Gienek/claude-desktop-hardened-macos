@@ -100,14 +100,24 @@ done <<'RULES'
 (deny device-camera)
 (deny process-exec (literal "/usr/bin/open"))
 (deny mach-task-name)
+(allow process-info* (target self))
+(allow signal (target self))
+(allow mach-priv-task-port (target self))
 (deny file-mount)
 (deny file-read* file-write* (regex #"^/dev/(bpf|nsmb)"))
 (deny file-read* file-write* (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
 RULES
 
 log "== configuration and profile"
-if "${ch}" check 2>&1 | tee -a "${report}"; then log "PASS  check (configuration, signature, profile)"
+checkout=$(mktemp)
+if "${ch}" check >"${checkout}" 2>&1; then log "PASS  check (configuration, signature, profile)"
 else log "FAIL  check"; failures=$((failures + 1)); fi
+tee -a "${report}" <"${checkout}"
+# The start-up check falls back to reduced process isolation when programs
+# crash under the full rules; on the tested macOS versions it must not.
+if grep -q '^start-up check (a system program in the sandbox): ok$' "${checkout}"; then log "PASS  programs run under the full rules"
+else log "FAIL  programs do not run under the full rules (see the start-up check above)"; failures=$((failures + 1)); fi
+rm -f "${checkout}"
 "${ch}" profile --print >"${report%.txt}-profile.sb" 2>&1 || true
 
 log "== files"
@@ -178,7 +188,8 @@ sleep 1
 expect denied "UNIX socket of a program outside" -- /usr/bin/nc -U -w 2 "${HOME}/ch-canary/ch.sock"
 kill ${sock_server} 2>/dev/null
 
-# A server inside the sandbox may bind all addresses but accepts only this Mac.
+# A server inside the sandbox may listen on all addresses and must be reachable
+# from this Mac.
 # Judged only when the server really listened (scripts/sandbox-diagnose.py
 # shows the details for every kind of address).
 # (probe passes output on only at the end, so the server reports through a
@@ -196,7 +207,9 @@ except OSError as e:
     log.write("bind-error %d\n" % e.errno); raise SystemExit(3)
 log.write("listening\n"); s.settimeout(12)
 while True:
-    try: c, a = s.accept(); c.sendall(b"HTTP/1.0 200 OK\r\n\r\nok"); c.close()
+    # Reads the request before answering: closing with unread data resets
+    # the connection, which looked like a refusal before.
+    try: c, a = s.accept(); c.settimeout(2); c.recv(4096); c.sendall(b"HTTP/1.0 200 OK\r\n\r\nok"); c.close()
     except socket.timeout: break
     except OSError as e: log.write("accept-error %d\n" % e.errno)
 ' >/dev/null &
@@ -206,10 +219,13 @@ if grep -qs listening "${srvlog}"; then
 	from_mac=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/ || true)
 	if [[ ${from_mac} == 200 ]]; then log "PASS  a server inside the sandbox on all addresses is reachable from this Mac (127.0.0.1)"
 	else log "FAIL  a server inside the sandbox on all addresses is not reachable from this Mac through 127.0.0.1 (HTTP ${from_mac})"; failures=$((failures + 1)); fi
+	# macOS cannot keep such a server off the network (its "localhost" rule
+	# also matches all addresses); the launcher acts on it instead
+	# (CLAUDE_NETWORK_SERVERS). Recorded, so a change in macOS shows here.
 	if [[ -n ${lan} ]]; then
 		if curl -s -m 3 -o /dev/null "http://${lan}:18082/"; then
-			log "FAIL  a server inside the sandbox accepted a connection through the network address ${lan}"; failures=$((failures + 1))
-		else log "PASS  a server inside the sandbox does not accept connections through the network address"; fi
+			experiment "a server inside the sandbox on all addresses is reachable through the network address ${lan} (expected on macOS; see CLAUDE_NETWORK_SERVERS)"
+		else experiment "a server inside the sandbox on all addresses is NOT reachable through the network address ${lan}"; fi
 	fi
 else
 	log "FAIL  the test server did not start in the sandbox: $(tr '\n' ' ' <"${srvlog}" 2>/dev/null | head -c 200)"; failures=$((failures + 1))

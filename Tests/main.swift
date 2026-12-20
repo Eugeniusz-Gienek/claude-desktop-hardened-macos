@@ -156,6 +156,7 @@ func testConfig() {
     do {
         let s = try ConfigLoader.load(paths: paths)
         check(s.network == .internet && s.mic == .ask && s.open == .ask, "defaults")
+        check(s.networkServers == .ask && !s.terminals, "defaults: network servers ask, no terminals")
         check(s.workspaces == [Workspace(path: home + "/ClaudeWorkspace", readOnly: false)], "default workspace \(s.workspaces)")
         check(s.homeDir == home + "/Library/ClaudeHardened/home", "default home")
         check(s.teamID == "Q6L2SF6YDW", "team id")
@@ -249,7 +250,7 @@ func testSharePlanAndProfile() {
         check(profile.contains("(allow file-read* file-write* (subpath \"\(home)/ClaudeWorkspace\"))"), "workspace rule")
         check(profile.contains("(allow file-read* (subpath \"\(home)/specs\"))\n(deny file-write* (subpath \"\(home)/specs\"))"), "ro rule")
         check(profile.contains("(allow network-outbound (remote ip \"localhost:40123\"))"), "proxy rule")
-        check(profile.contains("(deny network-inbound)\n(allow network-inbound (local ip \"localhost:*\")"), "inbound from this Mac only")
+        check(profile.contains("(deny network-inbound)\n(allow network-inbound (local ip \"localhost:*\")"), "inbound rules")
         check(!profile.contains("network-bind"), "servers may bind any address")
         check(profile.contains("(deny lsopen)") && profile.contains("(deny job-creation)") && profile.contains("(deny appleevent-send)"), "launch rules")
         check(profile.contains("(deny device-microphone)") && profile.contains("(deny device-camera)"), "device rules")
@@ -261,6 +262,17 @@ func testSharePlanAndProfile() {
         check(profile.contains("(deny file-read* file-write* (regex #\"^/dev/(bpf|nsmb)\"))"), "packet capture and SMB devices denied")
         check(profile.contains("(deny file-mount)"), "mounting denied")
         check(profile.contains("(deny mach-task-name)"), "task name ports denied")
+        // Every program looks up its own process record when it starts; the
+        // rule on other processes must not cover the process itself.
+        if let deny = profile.range(of: "(deny process-info-pidinfo"), let selfAllow = profile.range(of: "(allow process-info* (target self))") {
+            check(selfAllow.lowerBound > deny.lowerBound, "own process record allowed after the rule on other processes")
+        } else { check(false, "process-info rules present") }
+        check(profile.contains("(allow signal (target self))") && profile.contains("(allow mach-priv-task-port (target self))"), "signals and task port to itself")
+        var reducedOpts = ProfileOptions(proxyPort: 40123, nonce: "r", micAllowed: false, openAllowed: false)
+        reducedOpts.reducedProcessIsolation = true
+        let reduced = ProfileBuilder.build(settings: s, paths: paths, plan: plan, options: reducedOpts)
+        check(!reduced.contains("process-info-pidinfo") && !reduced.contains("(target self)") && !reduced.contains("mach-task-name")
+              && reduced.contains("(deny signal)\n(allow signal (target same-sandbox))") && balanced(reduced), "reduced process isolation keeps only tested rules")
         check(profile.range(of: "(deny file-read* file-write* (literal \"/dev/ptmx\")")!.lowerBound
               > profile.range(of: "(allow file-write* (literal \"/dev/null\")")!.lowerBound, "terminal rule after device writes")
         check(balanced(profile), "parentheses balanced")
@@ -449,7 +461,36 @@ func testControl() {
     check(!ControlClient.isRunning(path: dir + "/none.sock"), "not running")
 }
 
+func testListeners() {
+    func l(_ pid: Int32, _ port: Int, _ a: String) -> Listener { Listener(pid: pid, port: port, address: IPAddr(a)!) }
+    check(l(1, 80, "127.0.0.1").localOnly && l(1, 80, "127.5.0.1").localOnly && l(1, 80, "::1").localOnly
+          && l(1, 80, "::ffff:127.0.0.1").localOnly, "loopback listeners are local only")
+    check(!l(1, 80, "0.0.0.0").localOnly && !l(1, 80, "::").localOnly && !l(1, 80, "192.168.1.20").localOnly
+          && !l(1, 80, "fe80::1").localOnly, "wildcard and network listeners are reachable from the network")
+    check(l(1, 80, "0.0.0.0").addressText == "all addresses" && l(1, 80, "::").addressText == "all addresses"
+          && l(1, 80, "10.0.0.2").addressText == "10.0.0.2", "address text")
+    check(Listener(pid: 1, port: 3000, family: 4, bytes: [0, 0, 0, 0] + [UInt8](repeating: 0, count: 12))?.addressText == "all addresses", "shim IPv4 bytes")
+    check(Listener(pid: 1, port: 3000, family: 6, bytes: [UInt8](repeating: 0, count: 15) + [1])?.localOnly == true, "shim IPv6 bytes")
+    check(Listener(pid: 1, port: 3000, family: 9, bytes: [UInt8](repeating: 0, count: 16)) == nil, "unknown family")
+
+    var t = ListenerTracker()
+    let prog: (Int32) -> String = { "/usr/bin/prog\($0 % 2)" }
+    let wide = l(3, 3000, "0.0.0.0")
+    check(t.update([wide, l(3, 5000, "127.0.0.1")], program: prog).isEmpty, "not reported at the first sight")
+    check(t.update([wide], program: prog) == [wide], "reported when seen twice in a row")
+    check(t.update([wide], program: prog).isEmpty, "reported once")
+    check(t.update([l(5, 3000, "::")], program: prog).isEmpty && t.update([l(5, 3000, "::")], program: prog).isEmpty,
+          "same program and port in a new process: not again")
+    check(t.update([l(4, 3000, "::")], program: prog).isEmpty && t.update([l(4, 3000, "::")], program: prog).count == 1,
+          "another program on the same port: reported")
+    check(t.update([l(6, 8080, "0.0.0.0")], program: prog).isEmpty && t.update([], program: prog).isEmpty
+          && t.update([l(6, 8080, "0.0.0.0")], program: prog).isEmpty, "a server seen in two separate scans is not reported")
+    t.forget(program: "/usr/bin/prog1", port: 3000)
+    check(t.update([wide], program: prog).isEmpty && t.update([wide], program: prog) == [wide], "reported again after forget")
+}
+
 testAddresses()
+testListeners()
 testPolicy()
 testConfig()
 testSharePlanAndProfile()

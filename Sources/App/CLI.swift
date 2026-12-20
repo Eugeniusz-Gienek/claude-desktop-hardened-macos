@@ -187,6 +187,7 @@ enum CLI {
             }
             try ses.prepare()
             print("profile: accepted by macOS (\(paths.profileFile))")
+            print("start-up check (a system program in the sandbox): \(ses.selfTestResult)")
             print("nested sandbox: \(ses.testNesting() ? "works" : "refused by macOS (Chromium's own sandbox is turned off)")")
             for w in ses.warnings { print("warning: \(w)") }
             ses.detach()

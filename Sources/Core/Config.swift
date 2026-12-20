@@ -37,6 +37,7 @@ enum SettingsSchema {
         SettingSpec(name: "CLAUDE_NETWORK", isArray: false, defaultValue: "internet"),
         SettingSpec(name: "CLAUDE_LAN_ALLOW", isArray: true, defaultValue: "( )"),
         SettingSpec(name: "CLAUDE_SANDBOX_PORTS", isArray: true, defaultValue: "( )"),
+        SettingSpec(name: "CLAUDE_NETWORK_SERVERS", isArray: false, defaultValue: "ask"),
         SettingSpec(name: "CLAUDE_PROXY_PORT", isArray: false, defaultValue: "\"\""),
         // Devices and live permissions
         SettingSpec(name: "CLAUDE_MIC", isArray: false, defaultValue: "ask"),
@@ -79,6 +80,8 @@ enum AskMode: String { case ask, allow, deny }
 enum ProgramsMode: String { case all, allow, deny }
 enum ChromiumSandboxMode: String { case auto, on, off }
 enum UpdatesMode: String { case check, off }
+/// Servers in the sandbox that other computers could reach.
+enum NetworkServersMode: String { case ask, stop, allow }
 
 struct Workspace: Equatable {
     var path: String
@@ -99,6 +102,8 @@ struct Settings {
     var sandboxPorts: [Int]
     /// CLAUDE_SANDBOX_PORTS=( "*" ): every port of this Mac.
     var sandboxAllPorts: Bool
+    /// What to do about servers in the sandbox that listen on network addresses.
+    var networkServers: NetworkServersMode
     var proxyPort: Int?
     var mic: AskMode
     var camera: Bool
@@ -287,7 +292,9 @@ enum ConfigLoader {
             app: app, teamID: team, workspaces: workspaces, homeDir: home,
             roHomePaths: array("CLAUDE_RO_HOME_PATHS"), extraROPaths: extra, path: pathDirs,
             network: try choice("CLAUDE_NETWORK", NetworkMode.self, "internet, lan, host or none"),
-            lanAllow: array("CLAUDE_LAN_ALLOW"), sandboxPorts: ports, sandboxAllPorts: allPorts, proxyPort: proxyPort,
+            lanAllow: array("CLAUDE_LAN_ALLOW"), sandboxPorts: ports, sandboxAllPorts: allPorts,
+            networkServers: try choice("CLAUDE_NETWORK_SERVERS", NetworkServersMode.self, "ask, stop or allow"),
+            proxyPort: proxyPort,
             mic: try choice("CLAUDE_MIC", AskMode.self, "ask, allow or deny"),
             camera: try bool("CLAUDE_CAMERA"),
             open: try choice("CLAUDE_OPEN", AskMode.self, "ask, allow or deny"),

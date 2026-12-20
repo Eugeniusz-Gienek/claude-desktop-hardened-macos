@@ -77,7 +77,7 @@ int ch_process_path(pid_t pid, char *buf, int size) {
     return n > 0 ? n : -1;
 }
 
-int ch_listening_ports(pid_t pid, int *ports, int max) {
+int ch_listeners(pid_t pid, struct ch_listener *out, int max) {
     int bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
     if (bytes <= 0) return 0;
     struct proc_fdinfo fds[1024];
@@ -85,18 +85,34 @@ int ch_listening_ports(pid_t pid, int *ports, int max) {
     bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, bytes);
     if (bytes <= 0) return 0;
     int nfds = bytes / (int)sizeof(struct proc_fdinfo);
-    int out = 0;
-    for (int i = 0; i < nfds && out < max; i++) {
+    int n = 0;
+    for (int i = 0; i < nfds && n < max; i++) {
         if (fds[i].proc_fdtype != PROX_FDTYPE_SOCKET) continue;
         struct socket_fdinfo si;
         int r = proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &si, sizeof(si));
         if (r != (int)sizeof(si)) continue;
         if (si.psi.soi_kind != SOCKINFO_TCP) continue;
         if (si.psi.soi_proto.pri_tcp.tcpsi_state != TSI_S_LISTEN) continue;
-        int port = ntohs((uint16_t)si.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
-        ports[out++] = port;
+        const struct in_sockinfo *ini = &si.psi.soi_proto.pri_tcp.tcpsi_ini;
+        memset(&out[n], 0, sizeof(out[n]));
+        out[n].port = ntohs((uint16_t)ini->insi_lport);
+        if (ini->insi_vflag & INI_IPV6) {
+            out[n].family = 6;
+            memcpy(out[n].addr, &ini->insi_laddr.ina_6, 16);
+        } else {
+            out[n].family = 4;
+            memcpy(out[n].addr, &ini->insi_laddr.ina_46.i46a_addr4, 4);
+        }
+        n++;
     }
-    return out;
+    return n;
+}
+
+int ch_listening_ports(pid_t pid, int *ports, int max) {
+    struct ch_listener l[256];
+    int n = ch_listeners(pid, l, max < 256 ? max : 256);
+    for (int i = 0; i < n; i++) ports[i] = l[i].port;
+    return n;
 }
 
 #else
@@ -107,4 +123,5 @@ int ch_list_user_pids(pid_t *pids, int max) { (void)pids; (void)max; return 0; }
 pid_t ch_parent_pid(pid_t pid) { (void)pid; return -1; }
 int ch_process_path(pid_t pid, char *buf, int size) { (void)pid; (void)buf; (void)size; return -1; }
 int ch_listening_ports(pid_t pid, int *ports, int max) { (void)pid; (void)ports; (void)max; return 0; }
+int ch_listeners(pid_t pid, struct ch_listener *out, int max) { (void)pid; (void)out; (void)max; return 0; }
 #endif

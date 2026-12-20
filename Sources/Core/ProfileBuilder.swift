@@ -21,6 +21,10 @@ struct ProfileOptions {
     var openAllowed: Bool
     /// Your SSH agent's socket (canonical path), shared with CLAUDE_SSH_AGENT=1.
     var sshAgentSocket: String? = nil
+    /// Leaves out the rule against inspecting other processes. Used only when
+    /// programs crash with it (see SandboxSession.selfTest): a macOS version
+    /// may treat it differently from the ones this was tested on.
+    var reducedProcessIsolation = false
     var user: String = NSUserName()
     var date: Date = Date()
 }
@@ -199,8 +203,10 @@ enum ProfileBuilder {
                     add("(allow network-outbound (remote unix-socket (path-literal \(q(real)))))  ; CLAUDE_UNIX_SOCKETS_ALLOW")
                 }
             }
-            add(";; Servers inside the sandbox may listen on any address, but accept connections")
-            add(";; only from this Mac, never from the network.")
+            add(";; Servers inside the sandbox may listen on any address; UNIX sockets only in")
+            add(";; Claude's home and the workspaces. macOS cannot limit TCP servers to this Mac")
+            add(";; (\"localhost\" also matches all addresses): the launcher watches for servers")
+            add(";; that other computers can reach (CLAUDE_NETWORK_SERVERS).")
             add("(deny network-inbound)")
             let inbound = ["(local ip \"localhost:*\")"] + ownSocketFilters.map { "(local unix-socket \($0))" }
             add("(allow network-inbound " + inbound.joined(separator: " ") + ")")
@@ -267,16 +273,31 @@ enum ProfileBuilder {
 
         if s.processIsolation {
             section("other processes")
-            add(";; Signals, process details and task ports only within this sandbox.")
-            add("(deny signal)")
-            add("(allow signal (target same-sandbox))")
-            add("(deny process-info-pidinfo process-info-pidfdinfo process-info-pidfileportinfo")
-            add("  process-info-setcontrol process-info-dirtycontrol process-info-rusage process-info-codesignature)")
-            add("(allow process-info* (target same-sandbox))")
-            add("(deny mach-priv-task-port)")
-            add("(allow mach-priv-task-port (target same-sandbox))")
-            add(";; Name ports of other processes (their memory use and running times).")
-            add("(deny mach-task-name)")
+            add(";; Signals, process details and task ports only within this sandbox. \"same-sandbox\"")
+            add(";; does not include the process itself, which every program asks about when it")
+            add(";; starts (its logging needs its own process record), hence \"self\".")
+            if o.reducedProcessIsolation {
+                // Only rules that ran on macOS 15 and 26 without crashing any program.
+                add(";; Reduced process isolation: programs crashed on this macOS with the full")
+                add(";; rules (see launcher.log). Details of other processes are not limited.")
+                add("(deny signal)")
+                add("(allow signal (target same-sandbox))")
+                add("(deny mach-priv-task-port)")
+                add("(allow mach-priv-task-port (target same-sandbox))")
+            } else {
+                add("(deny signal)")
+                add("(allow signal (target self))")
+                add("(allow signal (target same-sandbox))")
+                add("(deny process-info-pidinfo process-info-pidfdinfo process-info-pidfileportinfo")
+                add("  process-info-setcontrol process-info-dirtycontrol process-info-rusage process-info-codesignature)")
+                add("(allow process-info* (target self))")
+                add("(allow process-info* (target same-sandbox))")
+                add("(deny mach-priv-task-port)")
+                add("(allow mach-priv-task-port (target self))")
+                add("(allow mach-priv-task-port (target same-sandbox))")
+                add(";; Name ports of other processes (their memory use and running times).")
+                add("(deny mach-task-name)")
+            }
         }
 
         section("devices")

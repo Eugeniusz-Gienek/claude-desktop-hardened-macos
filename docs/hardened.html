@@ -322,60 +322,66 @@ the Linux version</h1>
 proxy</td>
 </tr>
 <tr class="odd">
+<td>Servers inside</td>
+<td>invisible to the network</td>
+<td>reachable from the network when they listen on all addresses; the
+launcher notices them and offers to stop them</td>
+</tr>
+<tr class="even">
 <td>Live network grants</td>
 <td>kernel firewall, all protocols</td>
 <td>in the proxy: HTTP, HTTPS, WebSocket and SOCKS5 clients</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Microphone</td>
 <td>audio broker, granted live</td>
 <td>macOS device rule; granting needs a restart of Claude</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Opening links</td>
 <td>link service passes web links only</td>
 <td>blocked, or allowed for a session; “Open Link from Clipboard”</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Desktop services</td>
 <td>filtered D-Bus</td>
 <td>Mach service allow list; no Apple Events, launchd jobs or Launch
 Services</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Keyring</td>
 <td>bridge that marks Claude’s entries</td>
 <td>macOS keychain access control: Claude’s own entries only, others
 need your consent</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Window system</td>
 <td>Wayland security context</td>
 <td>macOS isolates windows; screen recording and accessibility need your
 approval in System Settings</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Chromium’s own sandbox</td>
 <td>kept (user namespaces nest)</td>
 <td>usually off: macOS does not allow a sandbox inside a sandbox</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Machine identity</td>
 <td>random host name, own machine ID</td>
 <td>not hidden</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Process list</td>
 <td>own PID namespace</td>
 <td>other processes visible (names), but not signalled or inspected</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>Terminals</td>
 <td>own /dev/pts</td>
 <td>none by default; with CLAUDE_TERMINALS=1 all, including those of
 your Terminal windows</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>Updates</td>
 <td>Portage, after signature checks</td>
 <td>the manager downloads and checks Anthropic’s disk image</td>
@@ -473,16 +479,28 @@ answer in between cannot slip through. A program that ignores the proxy
 variables cannot reach the network at all; the sandbox refuses its
 connections.</p>
 <p>Servers that programs inside the sandbox start (development servers
-of Claude Code) may listen on any address, but accept connections only
-from this Mac, never from the network. They are reachable from inside
-through the filter, and from Claude’s browser pane. Programs that
-connect to such a server directly and ignore the proxy variables (some
-test runners, database clients, older Node.js versions) need its port in
-<strong>CLAUDE_SANDBOX_PORTS</strong>; those ports are shared with this
-Mac, so a server you run outside on such a port is reachable from the
-sandbox too. <strong>CLAUDE_SANDBOX_PORTS=( “*” )</strong> opens every
-port of this Mac, including this Mac’s own services; use it only when
-needed.</p>
+of Claude Code) may listen on any address. They are reachable from
+inside through the filter, and from Claude’s browser pane. A server that
+listens on 127.0.0.1 (or ::1) is reachable from this Mac only. macOS’s
+sandbox cannot restrict the address a server listens on, so a server
+that listens on all addresses (0.0.0.0 or ::, the default of many
+development servers and of Node.js) can be reached by other computers on
+your network too. Claude Hardened looks at the servers in the sandbox
+every few seconds and acts on such servers as
+<strong>CLAUDE_NETWORK_SERVERS</strong> says: <strong>ask</strong>
+(default) shows a notice that offers to stop the server,
+<strong>stop</strong> stops it at once, <strong>allow</strong> only
+records it in <em>sandbox.log</em>. The status window lists them under
+“Servers reachable from the network”. The macOS firewall (System
+Settings &gt; Network &gt; Firewall) adds a second barrier: it asks
+before a program accepts connections from the network.</p>
+<p>Programs that connect directly to a server in the sandbox and ignore
+the proxy variables (some test runners, database clients, older Node.js
+versions) need its port in <strong>CLAUDE_SANDBOX_PORTS</strong>; those
+ports are shared with this Mac, so a server you run outside on such a
+port is reachable from the sandbox too. <strong>CLAUDE_SANDBOX_PORTS=(
+“*” )</strong> opens every port of this Mac, including this Mac’s own
+services; use it only when needed.</p>
 <p>Single devices or services on the local network can be allowed while
 the app runs, see the next section, or permanently with
 <strong>CLAUDE_LAN_ALLOW</strong>, for example a corporate proxy or a
@@ -836,121 +854,127 @@ NAME[:PORT]</td>
 this Mac); “*” for all</td>
 </tr>
 <tr class="even">
+<td>CLAUDE_NETWORK_SERVERS</td>
+<td>ask</td>
+<td>Servers in the sandbox reachable from the network: ask, stop or
+allow</td>
+</tr>
+<tr class="odd">
 <td>CLAUDE_PROXY_PORT</td>
 <td>chosen once</td>
 <td>Port of the network filter on 127.0.0.1</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_MIC</td>
 <td>ask</td>
 <td>Microphone: ask, allow or deny</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_CAMERA</td>
 <td>0</td>
 <td>Camera</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_OPEN</td>
 <td>ask</td>
 <td>Opening links, files and apps: ask, allow or deny</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_APPLE_EVENTS</td>
 <td>0</td>
 <td>Apple Events to other apps</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_KEYCHAIN</td>
 <td>1</td>
 <td>The login keychain for the sign-in</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_COWORK</td>
 <td>1</td>
 <td>Cowork’s virtual machine</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PRINTING</td>
 <td>0</td>
 <td>The system’s print service</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_SSH_AGENT</td>
 <td>0</td>
 <td>Your SSH agent</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_TERMINALS</td>
 <td>0</td>
 <td>Pseudo-terminals (see “Terminals”)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PROGRAMS</td>
 <td>all</td>
 <td>Programs: all, allow or deny</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PROGRAMS_PROFILE</td>
 <td>basic</td>
 <td>Base list for allow mode: basic, developer or none</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PROGRAMS_ALLOW, CLAUDE_PROGRAMS_DENY</td>
 <td>( )</td>
 <td>Additional allowed or blocked program names</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PROGRAMS_BLOCKED</td>
 <td>open, osascript, launchctl, sudo, …</td>
 <td>Programs blocked in every mode</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_MACH_FILTER</td>
 <td>1</td>
 <td>Only Apple’s, Claude’s and listed services</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_MACH_ALLOW</td>
 <td>( )</td>
 <td>Additional service names, or prefixes ending in *</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_UNIX_SOCKETS_ALLOW</td>
 <td>( )</td>
 <td>Sockets of programs outside that the app may use</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PREFERENCES_FILTER</td>
 <td>1</td>
 <td>The app changes only its own preferences</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PROCESS_ISOLATION</td>
 <td>1</td>
 <td>No signals or inspection of processes outside</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_CHROMIUM_SANDBOX</td>
 <td>auto</td>
 <td>Chromium’s own sandbox: auto, on or off</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_URL_HANDLER</td>
 <td>1</td>
 <td>claude:// links start Claude in the sandbox</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_NOTIFY_FIRST_START</td>
 <td>1</td>
 <td>Explanation at the first start</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PASS_ENV</td>
 <td>( )</td>
 <td>Environment variables passed in</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_APP_ARGS, CLAUDE_PROFILE_EXTRA</td>
 <td>( )</td>
 <td>Extra arguments for the app and extra profile lines</td>
@@ -1048,6 +1072,10 @@ are not available.</li>
 Python, most command-line tools). Other protocols to a local address,
 for example SSH to a server on your network, need a SOCKS-capable client
 or <strong>CLAUDE_NETWORK=lan</strong>.</li>
+<li>A server in the sandbox that listens on all addresses can be reached
+from your network until it is stopped (see Network). The launcher
+notices it within a few seconds; servers that run only briefly, such as
+those of test suites, may not be noticed.</li>
 <li>UDP is not available inside the sandbox apart from name resolution;
 WebRTC uses the proxy.</li>
 <li>Java ignores the proxy variables; Claude Hardened passes the proxy
@@ -1086,6 +1114,12 @@ touch, and can never copy it.
 Place a canary token, for example an AWS key from canarytokens.org, at
 <em>~/Library/ClaudeHardened/home/.aws/credentials</em>. The app has no
 reason to use it, and any use triggers an alert.
+</dd>
+<dt><strong>macOS firewall</strong></dt>
+<dd>
+Turn on the firewall in System Settings &gt; Network &gt; Firewall.
+macOS then asks before a program accepts connections from the network,
+which also covers servers in the sandbox that listen on all addresses.
 </dd>
 <dt><strong>Application firewall</strong></dt>
 <dd>

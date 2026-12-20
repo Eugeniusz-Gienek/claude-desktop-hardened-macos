@@ -42,6 +42,11 @@ final class SandboxSession {
     private(set) var profileText = ""
     private(set) var running = false
     private(set) var warnings: [String] = []
+    /// Process isolation without the rule on other processes' details, used
+    /// when programs crash with the full rules (see prepare()).
+    private(set) var reducedProcessIsolation = false
+    /// How the start-up check ended ("ok", or what went wrong).
+    private(set) var selfTestResult = "not run"
     private var exitSource: DispatchSourceProcess?
     private var listenerCache: (Date, Set<Int>) = (.distantPast, [])
     private let cacheLock = NSLock()
@@ -174,6 +179,7 @@ final class SandboxSession {
     func writeProfile() throws {
         var opts = ProfileOptions(proxyPort: proxy?.port, nonce: nonce, micAllowed: micAllowed, openAllowed: openAllowed)
         if settings.sshAgent, let sock = SandboxSession.sshAgentSocket() { opts.sshAgentSocket = sock }
+        opts.reducedProcessIsolation = reducedProcessIsolation
         profileText = ProfileBuilder.build(settings: settings, paths: paths, plan: plan, options: opts)
         try FileSystem.writeString(profileText, to: paths.profileFile)
     }
@@ -185,6 +191,16 @@ final class SandboxSession {
         guard r.ok else {
             throw HardenedError("macOS does not accept the sandbox profile (\(paths.profileFile)): \(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
+    }
+
+    /// Runs a small system program in the sandbox. A rule that breaks what
+    /// every program does when it starts (logging, preferences) makes such a
+    /// program crash at once, and Claude with it. Only a crash or a hang
+    /// counts: a program the configuration does not allow simply does not
+    /// start, which says nothing about the rules.
+    func selfTest() -> CommandResult {
+        return Shell.run("/usr/bin/sandbox-exec", ["-f", paths.profileFile, "/usr/bin/sw_vers"],
+                         environment: environment(), currentDirectory: plan.privateHome, timeout: 30)
     }
 
     /// Whether a sandbox can be applied inside this sandbox. macOS normally
@@ -265,7 +281,32 @@ final class SandboxSession {
         try prepareHome()
         try startProxy()
         try writeProfile()
+        // Sandbox rules are not supported by Apple and can change with a macOS
+        // update. When programs crash under the full rules on other processes,
+        // Claude starts with the rules that are known not to crash, and says so.
+        var problem: String?
+        do { try validateProfile() } catch { problem = "\(error)" }
+        if problem == nil {
+            let r = selfTest()
+            if r.signal != 0 || r.timedOut { problem = "a system program (sw_vers) \(r.ending) in the sandbox" }
+        }
+        guard let p = problem else { selfTestResult = "ok"; return }
+        guard settings.processIsolation, !reducedProcessIsolation else {
+            selfTestResult = p
+            throw HardenedError(p)
+        }
+        Log.launcher.write("\(p); trying again with reduced process isolation")
+        reducedProcessIsolation = true
+        try writeProfile()
         try validateProfile()
+        let r = selfTest()
+        if r.signal != 0 || r.timedOut {
+            selfTestResult = "sw_vers \(r.ending), also with reduced process isolation"
+            throw HardenedError("Programs crash in the sandbox on this macOS (sw_vers \(r.ending)), also with reduced process isolation. Please collect Diagnostics and send them to the maintainer of Claude Hardened.")
+        }
+        selfTestResult = "ok with reduced process isolation (\(p))"
+        Log.launcher.write("running with reduced process isolation")
+        warnings.append("Reduced process isolation: on this macOS, programs crashed with the full rules on other processes, so programs in the sandbox can see details of processes outside it. Please collect Diagnostics and send them to the maintainer of Claude Hardened.")
     }
 
     /// Runs a command in this sandbox, with Claude's environment (for checks
@@ -421,6 +462,33 @@ final class SandboxSession {
         }
     }
 
+    /// The TCP servers of the processes in this sandbox, with their addresses.
+    func listeners() -> [Listener] {
+        var out: [Listener] = []
+        var buf = [ch_listener](repeating: ch_listener(), count: 256)
+        for p in processesInSandbox() {
+            let n = Int(ch_listeners(p, &buf, Int32(buf.count)))
+            for i in 0..<n {
+                let l = buf[i]
+                let bytes = withUnsafeBytes(of: l.addr) { Array($0) }
+                if let x = Listener(pid: p, port: Int(l.port), family: Int(l.family), bytes: bytes) { out.append(x) }
+            }
+        }
+        return out
+    }
+
+    /// Network servers in the sandbox that other computers could reach.
+    private(set) var networkListeners: [Listener] = []
+    private var listenerTracker = ListenerTracker()
+
+    /// One scan for CLAUDE_NETWORK_SERVERS (called by the manager every few
+    /// seconds): returns the servers to act on now.
+    func scanListeners() -> [Listener] {
+        let all = listeners()
+        networkListeners = all.filter { !$0.localOnly }
+        return listenerTracker.update(all) { SandboxSession.path(of: $0) ?? "process \($0)" }
+    }
+
     /// A TCP port that a process inside this sandbox listens on.
     func isSandboxListener(port: Int) -> Bool {
         cacheLock.lock()
@@ -485,6 +553,10 @@ final class SandboxSession {
             workspaces: plan.shared.filter { $0.kind == "workspace" && !$0.readOnly }.map { $0.path },
             readOnly: plan.shared.filter { $0.readOnly }.map { $0.path },
             grants: grants, blocked: blocked, warnings: warnings, home: plan.privateHome,
-            config: paths.userConfig, activeConnections: proxy?.activeConnections ?? 0)
+            config: paths.userConfig, activeConnections: proxy?.activeConnections ?? 0,
+            networkServers: networkListeners.map { l in
+                let name = SandboxSession.path(of: l.pid).map { ($0 as NSString).lastPathComponent } ?? "?"
+                return "\(name) (process \(l.pid)) port \(l.port) on \(l.addressText)"
+            })
     }
 }

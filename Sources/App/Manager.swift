@@ -36,6 +36,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updateState: String?
     private var pendingInstall: Updater.Downloaded?
     private var watchTimer: Timer?
+    private var listenerTimer: Timer?
     private var warnedUnconfined = Set<pid_t>()
     private var sessionStarted = Date.distantPast
 
@@ -216,6 +217,53 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkForUpdate(s, info, quiet: true)
         watchTimer?.invalidate()
         watchTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.watchUnconfined() }
+        listenerTimer?.invalidate()
+        listenerTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.checkNetworkServers() }
+    }
+
+    /// macOS's sandbox cannot keep servers in the sandbox off the network
+    /// (see Listener.swift); this acts on the ones that listen on more than
+    /// this Mac's loopback address, as CLAUDE_NETWORK_SERVERS says.
+    private func checkNetworkServers() {
+        guard let ses = session, ses.running, let s = settings else { return }
+        for l in ses.scanListeners() {
+            let name = SandboxSession.path(of: l.pid).map { ($0 as NSString).lastPathComponent } ?? "process \(l.pid)"
+            let what = "\(name) (process \(l.pid)) listens on port \(l.port) on \(l.addressText)"
+            Log.audit.write("network server: \(what)")
+            if s.networkServers == .allow { continue }
+            if l.pid == ses.claudePID {
+                notice("Claude is reachable from your network", "\(what). Other computers on your network can connect to it.")
+                continue
+            }
+            if s.networkServers == .stop {
+                stopProgram(l.pid, name: name)
+                Log.audit.write("stopped network server: \(what)")
+                notice("A server was stopped", "\(what), so other computers on your network could connect to it. Claude Hardened stopped it (CLAUDE_NETWORK_SERVERS=stop). Servers for this Mac only can listen on 127.0.0.1 instead.")
+                continue
+            }
+            guard PromptPanel.count < 3 else { continue }
+            PromptPanel(title: "A server is reachable from your network",
+                        message: "\(what). Other computers on your network can connect to it. Servers for this Mac only can listen on 127.0.0.1 instead.",
+                        reviewTitle: "Stop It", denyTitle: "Keep Running", timeout: 120,
+                        onReview: { [weak self] in
+                            self?.stopProgram(l.pid, name: name)
+                            Log.audit.write("stopped network server at your request: \(what)")
+                        },
+                        onDeny: { unanswered in
+                            Log.audit.write("network server kept running\(unanswered ? " (not answered)" : ""): \(what)")
+                        }).show()
+        }
+    }
+
+    /// Ends a program in the sandbox: asks it to quit, then stops it.
+    private func stopProgram(_ pid: pid_t, name: String) {
+        guard let ses = session, ses.isInSandbox(pid) else { return }
+        kill(pid, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let ses = self?.session, ses.isInSandbox(pid),
+                  SandboxSession.path(of: pid).map({ ($0 as NSString).lastPathComponent }) == name else { return }
+            kill(pid, SIGKILL)
+        }
     }
 
     private func sessionEnded(_ status: Int32) {
