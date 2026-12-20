@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Claude Hardened</string>
+	<key>CFBundleExecutable</key>
+	<string>claude-hardened</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.eugeniusz-gienek.claudehardened</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Claude Hardened</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Claude links, opened in the sandbox</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>claude</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>GPL-2.0-or-later. Not affiliated with Anthropic.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Claude, running in the Claude Hardened sandbox, wants to use the microphone (for example for voice input).</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Claude, running in the Claude Hardened sandbox, wants to use the camera.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Claude, running in the Claude Hardened sandbox, wants to record audio.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Claude, running in the Claude Hardened sandbox, wants to use speech recognition.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Claude Hardened connects to the local servers and devices that you allow Claude to reach.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>A workspace you shared with Claude is in your Desktop folder.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>A workspace you shared with Claude is in your Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>A workspace you shared with Claude is in your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>A workspace you shared with Claude is on a removable drive.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>A workspace you shared with Claude is on a network drive.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Claude, running in the Claude Hardened sandbox, wants to control another app (allowed only with CLAUDE_APPLE_EVENTS=1).</string>
+</dict>
+</plist>

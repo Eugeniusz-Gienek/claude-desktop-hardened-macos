@@ -1,0 +1,156 @@
+# Builds Claude Hardened for macOS, tests it on real macOS runners with the
+# official Claude app, and publishes a release for every tag v*.
+#
+# Signing is optional. Without secrets the app is signed ad-hoc (free; macOS
+# asks once before the first start). With these repository secrets it is
+# signed with a Developer ID and notarized by Apple:
+#   APPLE_DEVELOPER_ID_P12            base64 of the exported certificate (.p12)
+#   APPLE_DEVELOPER_ID_P12_PASSWORD   its password
+#   APPLE_NOTARY_KEY_P8               base64 of an App Store Connect API key (.p8)
+#   APPLE_NOTARY_KEY_ID               the key ID
+#   APPLE_NOTARY_ISSUER               the issuer ID
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-checks:
+    name: Core tests and type check (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools for the tests
+        run: apt-get update -qq && apt-get install -y -qq curl python3 >/dev/null
+      - name: Core tests, app type check
+        run: scripts/typecheck-linux.sh
+
+  build:
+    name: Build the app
+    runs-on: macos-15
+    env:
+      HAS_SIGNING: ${{ secrets.APPLE_DEVELOPER_ID_P12 != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_NOTARY_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tools
+        run: sw_vers && xcodebuild -version && swift --version
+      - name: Core tests (macOS)
+        run: |
+          swiftc -swift-version 5 -Onone Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/core-tests"
+          "$RUNNER_TEMP/core-tests"
+      - name: Import the Developer ID certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          pw=$(uuidgen)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          echo "$P12" | base64 --decode >"$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
+          # shellcheck disable=SC2046 # one word per keychain path
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          id=$(security find-identity -v -p codesigning "$kc" | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+          [ -n "$id" ] || { echo "no Developer ID Application identity in the certificate"; exit 1; }
+          echo "CH_SIGN_IDENTITY=$id" >>"$GITHUB_ENV"
+      - name: Build
+        run: |
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then scripts/build-app.sh "${GITHUB_REF_NAME#v}"; else scripts/build-app.sh; fi
+      - name: Disk image
+        run: scripts/make-dmg.sh
+      - name: Notarize
+        if: env.HAS_SIGNING == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          CH_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          CH_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          export CH_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          echo "$P8" | base64 --decode >"$CH_NOTARY_KEY"
+          for f in build/*.dmg; do scripts/notarize.sh "$f"; done
+          rm -f "$CH_NOTARY_KEY"
+          ( cd build && for f in *.dmg *.zip; do shasum -a 256 "$f"; done >SHA256SUMS )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claude-hardened
+          path: |
+            build/*.dmg
+            build/*.zip
+            build/SHA256SUMS
+          if-no-files-found: error
+
+  test-macos:
+    name: Sandbox tests on ${{ matrix.os }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: claude-hardened
+          path: dist
+      - name: Install Claude Hardened
+        run: |
+          dmg=$(find dist -name '*.dmg' | head -1)
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          ditto "$mnt/Claude Hardened.app" "/Applications/Claude Hardened.app"
+          hdiutil detach "$mnt"
+          sw_vers
+      - name: Install the official Claude app
+        run: scripts/fetch-claude.sh
+      - name: Sandbox rules (policy tests)
+        run: scripts/policy-tests.sh "/Applications/Claude Hardened.app" policy-report.txt
+      - name: Claude in the sandbox (smoke test)
+        run: |
+          "/Applications/Claude Hardened.app/Contents/MacOS/claude-hardened" smoke-test --seconds 90 --report smoke-report
+      - name: Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ matrix.os }}
+          path: |
+            policy-report*
+            smoke-report
+          if-no-files-found: ignore
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, test-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: claude-hardened
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Claude Hardened ${GITHUB_REF_NAME#v}" \
+            --notes "Install: open the .dmg, drag Claude Hardened to Applications, then see 'Read me first.txt'. Checksums: SHA256SUMS."

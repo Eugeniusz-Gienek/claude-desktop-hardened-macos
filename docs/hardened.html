@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Claude Hardened - hardened mode on macOS</title>
+  <style>
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+        font-size: 12pt;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      background-color: #1a1a1a;
+      border: none;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <style>
+  :root { color-scheme: light dark; --fg: #1f1f1f; --bg: #fbfaf7; --muted: #5f5f5f;
+    --rule: #ddd8cf; --accent: #2b8a5b; --code: #f0ede6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e8e6e1; --bg: #1c1b19; --muted: #a8a49c; --rule: #3a3833;
+      --accent: #5cc98d; --code: #2a2926; } }
+  html { background: var(--bg); color: var(--fg); }
+  body { font: 16px/1.6 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+    max-width: 50rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1.title { font-size: 2rem; margin-bottom: 0.25rem; }
+  header p.subtitle { color: var(--muted); margin-top: 0; }
+  h1 { font-size: 1.35rem; margin-top: 2.5rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--rule); }
+  a { color: var(--accent); }
+  nav#TOC { border: 1px solid var(--rule); border-radius: 8px; padding: 0.75rem 1.25rem; margin: 1.5rem 0 2rem; }
+  nav#TOC ul { columns: 2; margin: 0; padding-left: 1.1rem; }
+  dt { font-weight: 600; margin-top: 0.9rem; }
+  dd { margin-left: 1.5rem; }
+  code, pre { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; background: var(--code); border-radius: 4px; }
+  code { padding: 0.05rem 0.3rem; }
+  pre { padding: 0.75rem 1rem; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.93rem; margin: 1rem 0; }
+  th, td { border: 1px solid var(--rule); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Claude Hardened</h1>
+<p class="subtitle">How the official Claude app is confined on this
+Mac</p>
+</header>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#synopsis" id="toc-synopsis">Synopsis</a></li>
+<li><a href="#description" id="toc-description">Description</a></li>
+<li><a href="#why-hardened-mode-exists"
+id="toc-why-hardened-mode-exists">Why hardened mode exists</a></li>
+<li><a href="#how-this-differs-from-the-linux-version"
+id="toc-how-this-differs-from-the-linux-version">How this differs from
+the Linux version</a></li>
+<li><a href="#what-the-app-can-see" id="toc-what-the-app-can-see">What
+the app can see</a></li>
+<li><a href="#network" id="toc-network">Network</a></li>
+<li><a href="#live-permissions-the-shield-menu"
+id="toc-live-permissions-the-shield-menu">Live permissions: the shield
+menu</a></li>
+<li><a href="#microphone-camera-links-and-other-apps"
+id="toc-microphone-camera-links-and-other-apps">Microphone, camera,
+links and other apps</a></li>
+<li><a href="#restarting-claude" id="toc-restarting-claude">Restarting
+Claude</a></li>
+<li><a href="#keychain" id="toc-keychain">Keychain</a></li>
+<li><a href="#start-at-login-and-the-claude-icon"
+id="toc-start-at-login-and-the-claude-icon">Start at login and the
+Claude icon</a></li>
+<li><a href="#programs" id="toc-programs">Programs</a></li>
+<li><a href="#services-of-other-programs-preferences-and-processes"
+id="toc-services-of-other-programs-preferences-and-processes">Services
+of other programs, preferences and processes</a></li>
+<li><a href="#cowork" id="toc-cowork">Cowork</a></li>
+<li><a href="#updates" id="toc-updates">Updates</a></li>
+<li><a href="#configuration"
+id="toc-configuration">Configuration</a></li>
+<li><a href="#sharing-single-files"
+id="toc-sharing-single-files">Sharing single files</a></li>
+<li><a href="#the-claude-sandbox-command"
+id="toc-the-claude-sandbox-command">The claude-sandbox command</a></li>
+<li><a href="#known-limitations" id="toc-known-limitations">Known
+limitations</a></li>
+<li><a href="#recommended-additional-measures"
+id="toc-recommended-additional-measures">Recommended additional
+measures</a></li>
+<li><a href="#troubleshooting"
+id="toc-troubleshooting">Troubleshooting</a></li>
+<li><a href="#files" id="toc-files">Files</a></li>
+</ul>
+</nav>
+<h1 id="synopsis">Synopsis</h1>
+<p><strong>Claude Hardened</strong> (from its icon) - starts the
+official Claude app in a macOS sandbox and shows the shield menu.</p>
+<p><strong>claude-sandbox</strong>
+<strong>status</strong>|<strong>show</strong>|<strong>allow</strong>|<strong>revoke</strong>|<strong>restart</strong>|<strong>stop</strong>|<strong>config</strong>|<strong>about</strong>|<strong>diagnostics</strong>|<strong>update</strong>|<strong>check</strong>
+…</p>
+<h1 id="description">Description</h1>
+<p>Claude Hardened starts the official Claude Desktop app for macOS
+inside a sandbox built from macOS’s own sandbox facility (Seatbelt, the
+mechanism behind Apple’s App Sandbox and Claude Code’s sandbox on macOS)
+and a network filter. The Claude app itself is installed by you from
+claude.ai/download and is never modified or redistributed; the sandbox
+is built around it every time it starts.</p>
+<p>Inside the sandbox the app sees a private home folder, the workspace
+folders you choose, the read-only system folders and the internet. It
+does not see the rest of your home folder, your keys, other drives, this
+Mac’s local services, your local network or other programs’ data, unless
+you allow them.</p>
+<p>While the app runs, the sandbox manager shows a shield in the menu
+bar. It asks you when Claude tries to reach a local address, use the
+microphone or open another app, and lets you grant and withdraw
+access.</p>
+<p>This is the macOS counterpart of the hardened mode of the Gentoo
+package app-misc/claude-desktop (USE=hardened). The design is the same;
+the mechanisms are macOS’s own, so some protections are stronger, some
+weaker and some different. The section <strong>How this differs from the
+Linux version</strong> lists them.</p>
+<h1 id="why-hardened-mode-exists">Why hardened mode exists</h1>
+<p>The interface of Claude Desktop is not part of the installed app: it
+is loaded from claude.ai every time the app runs. That interface
+controls the app’s local features, such as Cowork, Claude Code, MCP
+servers and access to folders and files, through programming interfaces
+that the app provides to it.</p>
+<p>Checking Anthropic’s signature, which Claude Hardened does before
+every start, confirms that the installed program is genuine. It cannot
+confirm what the remotely loaded interface asks that program to do, nor
+what a program started by Claude Code does after reading a manipulated
+web page or file. An unconfined app acts with all the rights of your
+user account: every file, every key, every service and every device your
+account can reach.</p>
+<p>Hardened mode moves the decision about what the app may reach out of
+the app and into macOS. The limits apply whoever controls the other end,
+and the app cannot lift them: a sandbox cannot be widened from inside,
+and every program Claude starts inherits it.</p>
+<h1 id="how-this-differs-from-the-linux-version">How this differs from
+the Linux version</h1>
+<table>
+<colgroup>
+<col style="width: 11%" />
+<col style="width: 41%" />
+<col style="width: 47%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Area</th>
+<th>Linux (USE=hardened)</th>
+<th>macOS (Claude Hardened)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Confinement</td>
+<td>bubblewrap namespaces, seccomp, Landlock</td>
+<td>Seatbelt profile (sandbox-exec)</td>
+</tr>
+<tr class="even">
+<td>Private home</td>
+<td>mounted at your home path</td>
+<td>separate folder; Claude sees it as its home (HOME)</td>
+</tr>
+<tr class="odd">
+<td>Workspaces</td>
+<td>mounted at their real paths</td>
+<td>visible at their real paths; links in Claude’s home</td>
+</tr>
+<tr class="even">
+<td>Network</td>
+<td>own network namespace, nftables</td>
+<td>filter proxy outside the sandbox; the profile allows only the
+proxy</td>
+</tr>
+<tr class="odd">
+<td>Live network grants</td>
+<td>kernel firewall, all protocols</td>
+<td>in the proxy: HTTP, HTTPS, WebSocket and SOCKS5 clients</td>
+</tr>
+<tr class="even">
+<td>Microphone</td>
+<td>audio broker, granted live</td>
+<td>macOS device rule; granting needs a restart of Claude</td>
+</tr>
+<tr class="odd">
+<td>Opening links</td>
+<td>link service passes web links only</td>
+<td>blocked, or allowed for a session; “Open Link from Clipboard”</td>
+</tr>
+<tr class="even">
+<td>Desktop services</td>
+<td>filtered D-Bus</td>
+<td>Mach service allow list; no Apple Events, launchd jobs or Launch
+Services</td>
+</tr>
+<tr class="odd">
+<td>Keyring</td>
+<td>bridge that marks Claude’s entries</td>
+<td>macOS keychain access control: Claude’s own entries only, others
+need your consent</td>
+</tr>
+<tr class="even">
+<td>Window system</td>
+<td>Wayland security context</td>
+<td>macOS isolates windows; screen recording and accessibility need your
+approval in System Settings</td>
+</tr>
+<tr class="odd">
+<td>Chromium’s own sandbox</td>
+<td>kept (user namespaces nest)</td>
+<td>usually off: macOS does not allow a sandbox inside a sandbox</td>
+</tr>
+<tr class="even">
+<td>Machine identity</td>
+<td>random host name, own machine ID</td>
+<td>not hidden</td>
+</tr>
+<tr class="odd">
+<td>Process list</td>
+<td>own PID namespace</td>
+<td>other processes visible (names), but not signalled or inspected</td>
+</tr>
+<tr class="even">
+<td>Updates</td>
+<td>Portage, after signature checks</td>
+<td>the manager downloads and checks Anthropic’s disk image</td>
+</tr>
+</tbody>
+</table>
+<h1 id="what-the-app-can-see">What the app can see</h1>
+<dl>
+<dt><strong>Private home folder</strong></dt>
+<dd>
+<em>~/Library/ClaudeHardened/home</em> is Claude’s home directory
+(HOME). Sign-in, settings, MCP servers (<em>Library/Application
+Support/Claude/claude_desktop_config.json</em>), Claude Code and Cowork
+data are stored there. Data of an earlier, unconfined installation in
+<em>~/Library/Application Support/Claude</em> is not used, so you sign
+in once more. Programs Claude starts read the <em>.zprofile</em> in this
+folder, not yours; Claude Hardened creates it with Homebrew’s PATH.
+</dd>
+<dt><strong>Workspace folders</strong></dt>
+<dd>
+The folders in <strong>CLAUDE_WORKSPACES</strong> are visible at their
+real paths, writable or read-only. Default: <em>~/ClaudeWorkspace</em>,
+created on the first start. Workspaces below your home folder also
+appear at the same place inside Claude’s home folder, so
+<em>~/ClaudeWorkspace</em> means the same folder inside and outside.
+Your whole home folder, your Library folder, the launcher’s folder
+<em>~/Library/ClaudeHardened</em> and folders where other programs keep
+their sockets (<em>/private/var/run</em>, <em>/private/var/folders</em>,
+<em>/dev</em>, and <em>/tmp</em> as a whole) are refused as workspaces.
+A workspace in Documents, Desktop or Downloads makes macOS ask once
+whether Claude Hardened may use that folder.
+</dd>
+<dt><strong>Read-only parts of your home</strong></dt>
+<dd>
+Fonts, keyboard layouts, input methods and your git identity
+(<strong>CLAUDE_RO_HOME_PATHS</strong>), each also linked into Claude’s
+home folder.
+</dd>
+<dt><strong>System folders, read-only</strong></dt>
+<dd>
+<em>/System</em>, <em>/Library</em>, <em>/Applications</em>,
+<em>/usr</em>, <em>/opt</em> and the other system folders stay readable,
+as the app and the tools Claude Code runs need them. Nothing outside
+Claude’s home folder and the writable workspaces can be written: not
+<em>/Applications</em>, not Homebrew’s folders, not <em>/usr/local</em>.
+Programs you install with Homebrew therefore cannot be replaced from
+inside the sandbox.
+</dd>
+<dt><strong>Not visible at all</strong></dt>
+<dd>
+The rest of your home folder (SSH and GPG keys, browser profiles, mail,
+other projects, other apps’ data in ~/Library), other users’ folders,
+other drives in <em>/Volumes</em>, the shared temporary folders
+<em>/tmp</em> and <em>/var/tmp</em>, and the cache and temporary folders
+of other programs.
+</dd>
+</dl>
+<h1 id="network">Network</h1>
+<dl>
+<dt><strong>internet</strong> (default)</dt>
+<dd>
+Connections to the internet work. Blocked: this Mac’s own services, on
+any of its addresses (including VPN addresses; an address that appears
+while Claude runs is blocked as soon as it is noticed), private address
+ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10,
+fc00::/7), link-local, multicast and reserved ranges, and every subnet
+this Mac is directly connected to.
+</dd>
+<dt><strong>lan</strong></dt>
+<dd>
+As <strong>internet</strong>, but the local network is reachable. This
+Mac’s own services stay blocked.
+</dd>
+<dt><strong>host</strong></dt>
+<dd>
+No network isolation.
+</dd>
+<dt><strong>none</strong></dt>
+<dd>
+No network at all. The app cannot reach Anthropic in this mode.
+</dd>
+</dl>
+<p>The mode is set with <strong>CLAUDE_NETWORK</strong>. To allow the
+local network for one session, choose <strong>Restart with Local Network
+Access</strong> in the shield menu; <strong>Restart with the Configured
+Network</strong> returns to your setting.</p>
+<p>How it works: the sandbox profile lets programs inside connect to
+exactly one address, the filter proxy that Claude Hardened runs on
+127.0.0.1, plus the name resolver. Claude is started with this proxy as
+its proxy server, and the programs it starts get the usual proxy
+variables (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY). The proxy resolves names
+on this Mac, checks every address against the mode and your permissions,
+and connects to the address it checked, so a name that changes its
+answer in between cannot slip through. A program that ignores the proxy
+variables cannot reach the network at all; the sandbox refuses its
+connections.</p>
+<p>Servers that programs inside the sandbox start (development servers
+of Claude Code) may listen on any address, but accept connections only
+from this Mac, never from the network. They are reachable from inside
+through the filter, and from Claude’s browser pane. Programs that
+connect to such a server directly and ignore the proxy variables (some
+test runners, database clients, older Node.js versions) need its port in
+<strong>CLAUDE_SANDBOX_PORTS</strong>; those ports are shared with this
+Mac, so a server you run outside on such a port is reachable from the
+sandbox too. <strong>CLAUDE_SANDBOX_PORTS=( “*” )</strong> opens every
+port of this Mac, including this Mac’s own services; use it only when
+needed.</p>
+<p>Single devices or services on the local network can be allowed while
+the app runs, see the next section, or permanently with
+<strong>CLAUDE_LAN_ALLOW</strong>, for example a corporate proxy or a
+printer. Entries are addresses, networks or host names, each with an
+optional port.</p>
+<p>macOS may ask once whether Claude Hardened may find devices on your
+local network; this is needed for the local servers you allow.</p>
+<h1 id="live-permissions-the-shield-menu">Live permissions: the shield
+menu</h1>
+<dl>
+<dt><strong>Shield</strong></dt>
+<dd>
+Green with the defaults, yellow while something extra is allowed (a
+local server for a limited time, the microphone, links, or a network
+mode other than internet). The menu shows the network mode, allowed
+local servers with the time left (each can be revoked), recently blocked
+attempts (choose one to allow it), the microphone and links, and the
+actions: Allow a Local Server, Share Files with Claude, Add a Workspace
+Folder, Sandbox Permissions, Open Claude’s Home Folder, Open My
+Configuration, Check for Claude Updates, Collect Diagnostics, About
+Hardened Mode, Start Claude Hardened at Login, Restart Claude and Stop
+Claude Now.
+</dd>
+<dt><strong>Network prompts</strong></dt>
+<dd>
+When Claude tries to reach a blocked local address, a small panel at the
+top right names the address, the port and, when known, its host name,
+with <strong>Review…</strong> and <strong>Deny</strong>.
+<strong>Review…</strong> opens a window where you choose 15 minutes, 1
+hour, 8 hours, until Claude quits, or always. A grant covers that
+address and port only. After <strong>Deny</strong> the same address does
+not ask again for five minutes; an unanswered panel counts as no for one
+minute. At most three panels are open at a time; further attempts are
+listed under Recently blocked. Only Claude Hardened can press its
+panels’ buttons.
+</dd>
+<dt><strong>Always</strong></dt>
+<dd>
+An <strong>Always</strong> decision is written to
+<em>~/Library/ClaudeHardened/hardened.conf</em> (for example
+<strong>CLAUDE_LAN_ALLOW+=( “nas.local:8080” )</strong>), where you can
+see and remove it.
+</dd>
+<dt><strong>Log</strong></dt>
+<dd>
+Every request, grant, denial and revocation is written to
+<em>~/Library/ClaudeHardened/state/sandbox.log</em> and to the macOS
+log: <strong>log show –predicate ‘subsystem ==
+“io.github.eugeniusz-gienek.claudehardened”’</strong>.
+</dd>
+</dl>
+<p>Timed grants end on time; revoking or expiry also cuts connections
+that are already open.</p>
+<h1 id="microphone-camera-links-and-other-apps">Microphone, camera,
+links and other apps</h1>
+<dl>
+<dt><strong>Microphone</strong></dt>
+<dd>
+Off by default (<strong>CLAUDE_MIC=ask</strong>). Allow it from the
+shield menu, for the session or always. macOS applies a sandbox when a
+program starts, so Claude restarts to get the microphone, and again when
+you turn it off. macOS then asks once whether Claude Hardened may use
+the microphone, and shows its microphone indicator in the menu bar while
+Claude records. When Claude tries to record while the microphone is off,
+a panel asks you (on administrator accounts, see Known limitations).
+</dd>
+<dt><strong>Camera</strong></dt>
+<dd>
+Denied unless <strong>CLAUDE_CAMERA=1</strong>.
+</dd>
+<dt><strong>Links, files and other apps</strong></dt>
+<dd>
+Blocked by default (<strong>CLAUDE_OPEN=ask</strong>). Whatever macOS
+opens on the app’s behalf, a web link in your browser or a file in
+another app, runs outside the sandbox; a program inside could, for
+example, have Terminal run a script it wrote. Two ways to open what
+Claude shows you: copy the link in Claude and choose <strong>Open Link
+from Clipboard</strong> in the shield menu (web and mail links only,
+after you confirm), or allow opening for the session from the shield
+menu (Claude restarts). Sign-in pages that Claude opens in your browser
+need one of the two.
+</dd>
+<dt><strong>Apple Events</strong></dt>
+<dd>
+Claude cannot send Apple Events to other apps (“tell application
+Terminal to …”), unless <strong>CLAUDE_APPLE_EVENTS=1</strong>.
+</dd>
+<dt><strong>SSH agent</strong></dt>
+<dd>
+Off. <strong>CLAUDE_SSH_AGENT=1</strong> passes your agent in; only
+sensible with keys that require a touch or a confirmation for every use.
+</dd>
+<dt><strong>Screen recording, accessibility, input
+monitoring</strong></dt>
+<dd>
+These need your explicit approval in System Settings &gt; Privacy &amp;
+Security. macOS attributes Claude’s requests to Claude Hardened. Do not
+grant them to Claude Hardened: they give access to the screen, to
+keyboard and mouse, or to other apps’ windows.
+</dd>
+</dl>
+<h1 id="restarting-claude">Restarting Claude</h1>
+<dl>
+<dt><strong>Restart Claude in Claude’s own menu</strong></dt>
+<dd>
+Restarts only the app. The sandbox, the manager and all permissions
+granted for this session stay: the new Claude process starts inside the
+same sandbox, and the manager adopts it.
+</dd>
+<dt><strong>Restart Claude in the shield menu</strong></dt>
+<dd>
+Restarts the app and its sandbox and reads your configuration again; use
+it after changing a setting. Permissions granted for the session end;
+<strong>Always</strong> permissions stay. If Claude is still working, it
+may ask before it quits; if you cancel, the restart is dropped after
+five minutes. Also available as <strong>claude-sandbox restart</strong>.
+</dd>
+<dt><strong>Stop Claude Now in the shield menu</strong></dt>
+<dd>
+Ends Claude and everything in its sandbox at once, from outside and
+without asking the app; work the app has not saved is lost. Use it if
+Claude does not react or does something you did not ask for. Also
+available as <strong>claude-sandbox stop</strong>, which works even when
+the manager is gone.
+</dd>
+</dl>
+<h1 id="keychain">Keychain</h1>
+<p>Claude keeps its sign-in encrypted with a key in your login keychain.
+macOS’s keychain access control does on macOS what the keyring bridge
+does on Linux: the app can use the entries it created itself without
+asking; for any other entry macOS shows a dialog that names the app,
+which you should decline unless you expect it.
+<strong>CLAUDE_KEYCHAIN=0</strong> gives Claude no keychain; you then
+sign in at every start.</p>
+<h1 id="start-at-login-and-the-claude-icon">Start at login and the
+Claude icon</h1>
+<p>Start Claude from <strong>Claude Hardened</strong> from now on. The
+normal Claude icon in Applications, the Dock or Spotlight starts the app
+without the sandbox and with its own, separate data. Remove Claude from
+the Dock and keep Claude Hardened there instead. If a second, unconfined
+Claude appears while the sandboxed one runs, the manager offers to quit
+it.</p>
+<p>Claude’s own <strong>Launch at login</strong> setting has no effect
+inside the sandbox (login items are refused). Use <strong>Start Claude
+Hardened at Login</strong> in the shield menu instead, and turn off
+Claude’s own login item in System Settings &gt; General &gt; Login Items
+if it was set earlier.</p>
+<p>Claude Hardened asks macOS once to open <strong>claude://</strong>
+links with Claude Hardened, so such links start Claude in the sandbox
+(<strong>CLAUDE_URL_HANDLER</strong>).</p>
+<h1 id="programs">Programs</h1>
+<p>Programs that Claude Code may run from the standard folders
+(<em>/bin</em>, <em>/usr/bin</em>, <em>/usr/sbin</em>, <em>/sbin</em>
+and Homebrew’s) can be limited.</p>
+<dl>
+<dt><strong>CLAUDE_PROGRAMS=all</strong></dt>
+<dd>
+All programs (default), except those in
+<strong>CLAUDE_PROGRAMS_BLOCKED</strong>: programs whose purpose is to
+make macOS act outside the sandbox (open, osascript, launchctl, crontab,
+sudo and similar). The sandbox refuses what they do anyway; blocking
+them gives clearer errors.
+</dd>
+<dt><strong>CLAUDE_PROGRAMS=allow</strong></dt>
+<dd>
+Only a profile plus your list:
+<strong>CLAUDE_PROGRAMS_PROFILE=basic</strong>,
+<strong>developer</strong> (basic plus git, compilers, Python, Node.js,
+Homebrew’s tools and Apple’s developer tools) or <strong>none</strong>,
+extended with <strong>CLAUDE_PROGRAMS_ALLOW</strong>.
+</dd>
+<dt><strong>CLAUDE_PROGRAMS=deny</strong></dt>
+<dd>
+All programs except those in <strong>CLAUDE_PROGRAMS_DENY</strong>.
+</dd>
+</dl>
+<p>The lists apply when Claude starts. Program lists are a convenience,
+not a security boundary: Claude Desktop contains a complete Node.js
+runtime, and programs can be copied or built inside the sandbox. The
+boundaries that hold are the files, network, services and devices
+described here.</p>
+<h1 id="services-of-other-programs-preferences-and-processes">Services
+of other programs, preferences and processes</h1>
+<dl>
+<dt><strong>Mach services</strong></dt>
+<dd>
+macOS programs offer services to each other by name. The app may use
+only Apple’s system services, Claude’s own and those in
+<strong>CLAUDE_MACH_ALLOW</strong>. Third-party services, such as
+password manager helpers, other apps’ agents or VPN helpers, are
+refused. Some Apple services that act outside the sandbox are refused
+too: login items and background agents, Shortcuts, package installation
+and administrator password dialogs. A third-party input method needs its
+service name in <strong>CLAUDE_MACH_ALLOW</strong>.
+</dd>
+<dt><strong>UNIX sockets</strong></dt>
+<dd>
+Programs inside can connect only to sockets in Claude’s home folder and
+the workspaces (and the system’s name resolver). Sockets of programs
+outside, such as ssh-agent, gpg-agent or Docker, are refused unless
+listed in <strong>CLAUDE_UNIX_SOCKETS_ALLOW</strong>.
+</dd>
+<dt><strong>Preferences</strong></dt>
+<dd>
+The app may change only its own preferences. It cannot change other
+apps’ settings, for example to make Terminal run a command when you next
+open it.
+</dd>
+<dt><strong>Processes</strong></dt>
+<dd>
+Programs inside cannot signal, inspect or take control of processes
+outside the sandbox (<strong>CLAUDE_PROCESS_ISOLATION</strong>). They
+can still see the names of other processes.
+</dd>
+</dl>
+<h1 id="cowork">Cowork</h1>
+<p>Cowork runs its agent in a Linux virtual machine through Apple’s
+Virtualization framework. The virtual machine itself runs in a macOS
+system service outside this sandbox. Its network does not go through the
+filter; Cowork’s own controls apply there. The folders you give Cowork
+can only be chosen from what the app can see, and file dialogs inside
+the sandbox reach the workspaces only. Set
+<strong>CLAUDE_COWORK=0</strong> if you do not use Cowork; the app then
+cannot start the virtual machine.</p>
+<h1 id="updates">Updates</h1>
+<p>Inside the sandbox Claude cannot update itself: its updater runs as a
+launchd job and writes to <em>/Applications</em>, both of which the
+sandbox refuses. Claude Hardened checks once a day whether a newer
+Claude is available (<strong>CLAUDE_UPDATES</strong>) and shows
+<strong>Update Claude</strong> in the shield menu. The update is
+downloaded from Anthropic, checked (Anthropic’s Developer ID, notarized
+by Apple, a newer version), and installed while Claude is not running;
+then Claude starts again in the sandbox. If macOS does not let Claude
+Hardened replace the app (System Settings &gt; Privacy &amp; Security
+&gt; App Management), the checked disk image is opened for you to drag
+Claude to Applications. An app installed by your IT department may be
+updated by them instead.</p>
+<p>Before every start, Claude Hardened checks Anthropic’s signature on
+the installed app. It also compares the parts of the app that macOS can
+start outside the sandbox (URL schemes, document types, login items,
+extensions, helper programs, entitlements) with builds reviewed before;
+when they changed, it shows the differences and starts Claude only after
+you accept them.</p>
+<h1 id="configuration">Configuration</h1>
+<p>System defaults are built into the app; a system-wide file can be
+placed at <em>/Library/Application
+Support/ClaudeHardened/hardened.conf</em> (for example by your IT
+department); your settings are in
+<em>~/Library/ClaudeHardened/hardened.conf</em>. <strong>Open My
+Configuration</strong> in the shield menu (or <strong>claude-sandbox
+config</strong>) completes your file with all settings, commented out
+with their defaults and explanations, above a section with your own
+settings. Your own lines are kept unchanged (a copy of the file as it
+was is saved once as <em>hardened.conf.orig</em>), and
+<strong>Always</strong> answers are added at the end. The files use bash
+syntax and must belong to root or to you. The app never sees the
+configuration, so it cannot widen its own access. Changes apply at the
+next start: choose <strong>Restart Claude</strong> in the shield
+menu.</p>
+<table>
+<colgroup>
+<col style="width: 35%" />
+<col style="width: 31%" />
+<col style="width: 32%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CLAUDE_APP</td>
+<td>/Applications/Claude.app</td>
+<td>The official Claude app</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_TEAM_ID</td>
+<td>Q6L2SF6YDW</td>
+<td>Apple team the app must be signed by (Anthropic)</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_UPDATES</td>
+<td>check</td>
+<td>Daily check for Claude updates: check or off</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_WORKSPACES</td>
+<td>( ~/ClaudeWorkspace )</td>
+<td>Folders the app can see; append :ro for read-only</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_HOME_DIR</td>
+<td>~/Library/ClaudeHardened/home</td>
+<td>The app’s private home folder</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_RO_HOME_PATHS</td>
+<td>fonts, keyboard layouts, input methods, git identity</td>
+<td>Paths of your home shared read-only</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_EXTRA_RO_PATHS</td>
+<td>( )</td>
+<td>Other paths shared read-only</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_PATH</td>
+<td>Homebrew and system folders</td>
+<td>PATH for Claude and its programs</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_NETWORK</td>
+<td>internet</td>
+<td>internet, lan, host or none</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_LAN_ALLOW</td>
+<td>( )</td>
+<td>Local addresses or names allowed: ADDRESS[/PREFIX][:PORT] or
+NAME[:PORT]</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_SANDBOX_PORTS</td>
+<td>( )</td>
+<td>Ports on this Mac the sandbox may connect to directly (shared with
+this Mac); “*” for all</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_PROXY_PORT</td>
+<td>chosen once</td>
+<td>Port of the network filter on 127.0.0.1</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_MIC</td>
+<td>ask</td>
+<td>Microphone: ask, allow or deny</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_CAMERA</td>
+<td>0</td>
+<td>Camera</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_OPEN</td>
+<td>ask</td>
+<td>Opening links, files and apps: ask, allow or deny</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_APPLE_EVENTS</td>
+<td>0</td>
+<td>Apple Events to other apps</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_KEYCHAIN</td>
+<td>1</td>
+<td>The login keychain for the sign-in</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_COWORK</td>
+<td>1</td>
+<td>Cowork’s virtual machine</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_PRINTING</td>
+<td>0</td>
+<td>The system’s print service</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_SSH_AGENT</td>
+<td>0</td>
+<td>Your SSH agent</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_PROGRAMS</td>
+<td>all</td>
+<td>Programs: all, allow or deny</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_PROGRAMS_PROFILE</td>
+<td>basic</td>
+<td>Base list for allow mode: basic, developer or none</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_PROGRAMS_ALLOW, CLAUDE_PROGRAMS_DENY</td>
+<td>( )</td>
+<td>Additional allowed or blocked program names</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_PROGRAMS_BLOCKED</td>
+<td>open, osascript, launchctl, sudo, …</td>
+<td>Programs blocked in every mode</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_MACH_FILTER</td>
+<td>1</td>
+<td>Only Apple’s, Claude’s and listed services</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_MACH_ALLOW</td>
+<td>( )</td>
+<td>Additional service names, or prefixes ending in *</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_UNIX_SOCKETS_ALLOW</td>
+<td>( )</td>
+<td>Sockets of programs outside that the app may use</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_PREFERENCES_FILTER</td>
+<td>1</td>
+<td>The app changes only its own preferences</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_PROCESS_ISOLATION</td>
+<td>1</td>
+<td>No signals or inspection of processes outside</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_CHROMIUM_SANDBOX</td>
+<td>auto</td>
+<td>Chromium’s own sandbox: auto, on or off</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_URL_HANDLER</td>
+<td>1</td>
+<td>claude:// links start Claude in the sandbox</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_NOTIFY_FIRST_START</td>
+<td>1</td>
+<td>Explanation at the first start</td>
+</tr>
+<tr class="odd">
+<td>CLAUDE_PASS_ENV</td>
+<td>( )</td>
+<td>Environment variables passed in</td>
+</tr>
+<tr class="even">
+<td>CLAUDE_APP_ARGS, CLAUDE_PROFILE_EXTRA</td>
+<td>( )</td>
+<td>Extra arguments for the app and extra profile lines</td>
+</tr>
+</tbody>
+</table>
+<p>Example: a project folder, read-only specifications and a corporate
+proxy on the local network.</p>
+<pre><code>CLAUDE_WORKSPACES=( &quot;${HOME}/ClaudeWorkspace&quot; &quot;${HOME}/projects/website&quot;
+                    &quot;${HOME}/Documents/specs:ro&quot; )
+CLAUDE_LAN_ALLOW=( &quot;10.20.0.5:3128&quot; )</code></pre>
+<h1 id="sharing-single-files">Sharing single files</h1>
+<p><strong>Share Files with Claude</strong> in the shield menu (or
+<strong>claude-sandbox share</strong> <em>FILE</em>|<em>FOLDER</em>…)
+copies files or folders into the <em>Inbox</em> folder of the first
+writable workspace. The app gets a copy; the folder the original lives
+in stays hidden. Existing files of the same name are kept, and the copy
+gets a name ending in <em>.<sub>1</sub></em> and so on.</p>
+<h1 id="the-claude-sandbox-command">The claude-sandbox command</h1>
+<p>The command line is the app’s own program. To use it as
+<strong>claude-sandbox</strong>, link it once:</p>
+<pre><code>sudo mkdir -p /usr/local/bin
+sudo ln -sf &quot;/Applications/Claude Hardened.app/Contents/MacOS/claude-hardened&quot; /usr/local/bin/claude-sandbox</code></pre>
+<dl>
+<dt><strong>claude-sandbox status</strong>
+[<strong>--json</strong>]</dt>
+<dd>
+What Claude may access now.
+</dd>
+<dt><strong>claude-sandbox show</strong></dt>
+<dd>
+Open the status window.
+</dd>
+<dt><strong>claude-sandbox allow host</strong>
+<em>NAME</em>|<em>ADDRESS</em>[:<em>PORT</em>] [<strong>--for</strong>
+<em>DURATION</em> | <strong>--until-quit</strong> |
+<strong>--always</strong>]</dt>
+<dd>
+Allow a local server, by default for one hour. Durations such as 15m, 1h
+or 8h.
+</dd>
+<dt><strong>claude-sandbox allow mic</strong>|<strong>open</strong>
+[<strong>--always</strong>]</dt>
+<dd>
+Allow the microphone, or opening links and files; Claude restarts.
+</dd>
+<dt><strong>claude-sandbox revoke</strong>
+<strong>mic</strong>|<strong>open</strong>|<strong>all</strong>|<em>ID</em>|<em>DESTINATION</em></dt>
+<dd>
+Withdraw a permission at once; IDs are shown by <strong>status</strong>.
+</dd>
+<dt><strong>claude-sandbox share</strong>
+<em>FILE</em>|<em>FOLDER</em>…</dt>
+<dd>
+Copy files into the Inbox folder of the first writable workspace.
+</dd>
+<dt><strong>claude-sandbox restart</strong>, <strong>stop</strong>,
+<strong>config</strong>, <strong>about</strong>,
+<strong>diagnostics</strong>, <strong>update</strong></dt>
+<dd>
+As in the shield menu.
+</dd>
+<dt><strong>claude-sandbox check</strong></dt>
+<dd>
+Check the configuration, Claude’s signature and review, and whether
+macOS accepts the sandbox profile, without starting Claude.
+</dd>
+<dt><strong>claude-sandbox profile</strong>
+[<strong>--print</strong>]</dt>
+<dd>
+Write the sandbox profile your configuration produces, without starting
+Claude.
+</dd>
+</dl>
+<h1 id="known-limitations">Known limitations</h1>
+<ul>
+<li>macOS does not allow a sandbox inside a sandbox, so Chromium’s own
+renderer sandbox is usually turned off inside this one
+(<strong>CLAUDE_CHROMIUM_SANDBOX</strong>). The whole app is confined,
+but a flaw in the part that displays web content gets the rights of this
+sandbox rather than the much tighter renderer sandbox. Claude Code’s own
+sandbox setting cannot work inside either; this sandbox takes its
+place.</li>
+<li>Apple has deprecated the sandbox-exec tool and does not support
+custom profiles. It works on current macOS and is widely used (Claude
+Code, Codex, Bazel), but a macOS update can change its behavior. The
+GitHub workflow of this project tests every build on several macOS
+versions.</li>
+<li>Prompts for the microphone and for links come from macOS’s log of
+refused operations, which only administrator accounts can follow. On
+other accounts, use the shield menu; the status window says when prompts
+are not available.</li>
+<li>Live network grants work for programs that use the proxy settings
+(browsers, curl, git over HTTPS, Node.js with NODE_USE_ENV_PROXY,
+Python, most command-line tools). Other protocols to a local address,
+for example SSH to a server on your network, need a SOCKS-capable client
+or <strong>CLAUDE_NETWORK=lan</strong>.</li>
+<li>UDP is not available inside the sandbox apart from name resolution;
+WebRTC uses the proxy.</li>
+<li>File dialogs and drag and drop only reach the workspace
+folders.</li>
+<li>The clipboard is shared, as with every Mac app: the app can read
+what you copy while it runs.</li>
+<li>The names of other processes and this Mac’s hardware and computer
+name are visible.</li>
+<li>Files in Claude’s home folder and the workspaces were written by the
+app. Anything it writes, such as scripts, Makefiles or git hooks, runs
+without the sandbox when you execute it yourself. Review it first.
+Opening such a folder in Finder lets Quick Look and Spotlight read the
+files outside the sandbox.</li>
+<li>Cowork’s virtual machine runs outside the sandbox (see Cowork).</li>
+<li>The unconfined app can still be started from its own icon (see Start
+at login and the Claude icon).</li>
+<li>Claude Hardened is signed ad-hoc unless built with a Developer ID;
+macOS then asks once before the first start, and permissions granted in
+System Settings may need to be granted again after an update of Claude
+Hardened.</li>
+</ul>
+<h1 id="recommended-additional-measures">Recommended additional
+measures</h1>
+<dl>
+<dt><strong>Hardware tokens</strong></dt>
+<dd>
+Keep SSH and GPG keys on a hardware token such as a YubiKey, or use the
+Secure Enclave. A compromised program can then use a key only with your
+touch, and can never copy it.
+</dd>
+<dt><strong>Canary file</strong></dt>
+<dd>
+Place a canary token, for example an AWS key from canarytokens.org, at
+<em>~/Library/ClaudeHardened/home/.aws/credentials</em>. The app has no
+reason to use it, and any use triggers an alert.
+</dd>
+<dt><strong>Application firewall</strong></dt>
+<dd>
+Little Snitch, LuLu and similar tools show and limit where programs
+connect. With Claude Hardened, all of Claude’s internet traffic leaves
+through Claude Hardened itself, so such a tool sees it under that name.
+</dd>
+</dl>
+<h1 id="troubleshooting">Troubleshooting</h1>
+<dl>
+<dt><strong>macOS says the app cannot be opened or its developer cannot
+be verified</strong></dt>
+<dd>
+Builds without a Developer ID are not notarized by Apple. Open System
+Settings &gt; Privacy &amp; Security, scroll down and choose
+<strong>Open Anyway</strong> next to Claude Hardened, once. On a Mac
+managed by your organization this may be blocked; ask your IT
+department.
+</dd>
+<dt><strong>“Claude is already running”</strong></dt>
+<dd>
+Claude runs outside the sandbox (started from its own icon). Let Claude
+Hardened quit it, or quit it yourself.
+</dd>
+<dt><strong>“This version of Claude has changed parts that can run
+outside the sandbox”</strong></dt>
+<dd>
+The installed Claude differs from the builds reviewed before in parts
+macOS can start outside the sandbox. The window lists the differences.
+Start Claude only if you trust the change.
+</dd>
+<dt><strong>“macOS does not accept the sandbox profile”</strong></dt>
+<dd>
+The profile uses a rule this macOS version does not know. Collect
+Diagnostics and send the report to the maintainer; in the meantime the
+setting named in the error (for example
+<strong>CLAUDE_PROCESS_ISOLATION=0</strong> or
+<strong>CLAUDE_PREFERENCES_FILTER=0</strong>) can be turned off.
+</dd>
+<dt><strong>Claude starts, but its window stays empty or Claude ends at
+once</strong></dt>
+<dd>
+Collect Diagnostics: <em>sandbox-denials.txt</em> lists what the sandbox
+refused. <strong>CLAUDE_CHROMIUM_SANDBOX=off</strong> helps when
+Chromium’s own sandbox fails to start.
+</dd>
+<dt><strong>A link in Claude does nothing</strong></dt>
+<dd>
+Opening links is blocked (see Links, files and other apps). Copy the
+link and choose <strong>Open Link from Clipboard</strong>, or allow
+opening for the session.
+</dd>
+<dt><strong>A file or folder is not visible</strong></dt>
+<dd>
+Add the folder with <strong>Add a Workspace Folder</strong>, or copy the
+file in with <strong>Share Files with Claude</strong>.
+</dd>
+<dt><strong>A tool installed in my home folder is not
+found</strong></dt>
+<dd>
+Claude’s home folder is not yours. Share the tool’s folder with
+<strong>CLAUDE_EXTRA_RO_PATHS</strong> and add it to
+<strong>CLAUDE_PATH</strong>, or install the tool with Homebrew.
+</dd>
+<dt><strong>An MCP server cannot reach the internet</strong></dt>
+<dd>
+It must use the proxy settings. For Node.js servers,
+NODE_USE_ENV_PROXY=1 is set (Node.js 24 or newer); older Node.js
+versions need a proxy-aware HTTP client.
+</dd>
+<dt><strong>Sign-in is requested again</strong></dt>
+<dd>
+Expected once after switching to Claude Hardened: the app uses its own
+home folder.
+</dd>
+<dt><strong>Where are the logs?</strong></dt>
+<dd>
+<em>~/Library/ClaudeHardened/state</em>: <em>launcher.log</em> (why the
+launcher did or refused something), <em>sandbox.log</em> (every
+permission decision) and <em>app.log</em> (Claude’s own output).
+<strong>Collect Diagnostics</strong> puts them together with the
+refusals macOS logged.
+</dd>
+</dl>
+<h1 id="files">Files</h1>
+<dl>
+<dt><em>/Applications/Claude Hardened.app</em></dt>
+<dd>
+The launcher and sandbox manager;
+<em>Contents/MacOS/claude-hardened</em> is also the command line.
+</dd>
+<dt><em>/Applications/Claude.app</em></dt>
+<dd>
+The official, unmodified Claude app.
+</dd>
+<dt><em>~/Library/ClaudeHardened/hardened.conf</em></dt>
+<dd>
+Your configuration; never visible inside the sandbox.
+</dd>
+<dt><em>/Library/Application
+Support/ClaudeHardened/hardened.conf</em></dt>
+<dd>
+Optional system-wide configuration.
+</dd>
+<dt><em>~/Library/ClaudeHardened/home</em></dt>
+<dd>
+Claude’s private home folder.
+</dd>
+<dt><em>~/Library/ClaudeHardened/state</em></dt>
+<dd>
+Launcher state: the generated profile (<em>profile.sb</em>), logs, the
+proxy port, the accepted review of Claude.
+</dd>
+<dt><em>~/Library/ClaudeHardened/diagnostics</em></dt>
+<dd>
+Reports made by Collect Diagnostics.
+</dd>
+</dl>
+</body>
+</html>

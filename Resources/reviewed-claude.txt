@@ -1,0 +1,12 @@
+# Review fingerprints of Claude builds whose parts that can run outside the
+# sandbox were reviewed for Claude Hardened (URL schemes, document types,
+# login items, launch agents, XPC services, extensions, Quick Look and
+# Spotlight plug-ins, helper programs, entitlements).
+#
+# The text behind a fingerprint is printed by "claude-sandbox check" and by
+# the smoke test of the GitHub workflow (review.txt in its artifacts). After
+# reviewing that text, add the fingerprint here, one per line, with the
+# Claude version as a comment. A build whose fingerprint is not listed starts
+# only after you accept the shown differences once.
+#
+# fingerprint (SHA-256)                                            # Claude version

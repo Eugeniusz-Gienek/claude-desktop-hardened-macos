@@ -1,0 +1,110 @@
+// Claude Hardened - small C helpers for things Swift cannot call directly.
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// sandbox_check() is variadic, and on Apple silicon variadic arguments are
+// passed differently from fixed ones, so Swift must not call it through a
+// plain function pointer. It is looked up at run time (it is not in the public
+// SDK headers) and called through a variadic C function pointer, as WebKit
+// and Chromium declare it.
+
+#include "shim.h"
+
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <errno.h>
+#include <libproc.h>
+#include <string.h>
+#include <sys/proc_info.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
+#include <netinet/in.h>
+
+#define CH_SANDBOX_FILTER_NONE 0
+#define CH_SANDBOX_FILTER_PATH 1
+typedef int (*ch_sandbox_check_fn)(pid_t pid, const char *operation, int type, ...);
+
+static ch_sandbox_check_fn ch_sandbox_check(void) {
+    static ch_sandbox_check_fn fn = NULL;
+    static int looked = 0;
+    if (!looked) {
+        fn = (ch_sandbox_check_fn)dlsym(RTLD_DEFAULT, "sandbox_check");
+        looked = 1;
+    }
+    return fn;
+}
+
+static int ch_no_report_flag(void) {
+    const int *flag = (const int *)dlsym(RTLD_DEFAULT, "SANDBOX_CHECK_NO_REPORT");
+    return flag ? *flag : 0;
+}
+
+int ch_sandbox_denies_read(pid_t pid, const char *path) {
+    ch_sandbox_check_fn check = ch_sandbox_check();
+    if (!check) return -1;
+    int r = check(pid, "file-read-data", CH_SANDBOX_FILTER_PATH | ch_no_report_flag(), path);
+    if (r < 0) return -1;
+    return r ? 1 : 0;
+}
+
+int ch_is_sandboxed(pid_t pid) {
+    ch_sandbox_check_fn check = ch_sandbox_check();
+    if (!check) return -1;
+    int r = check(pid, NULL, CH_SANDBOX_FILTER_NONE);
+    if (r < 0) return -1;
+    return r ? 1 : 0;
+}
+
+int ch_list_user_pids(pid_t *pids, int max) {
+    int n = proc_listpids(PROC_UID_ONLY, (uint32_t)getuid(), pids, max * (int)sizeof(pid_t));
+    if (n <= 0) return 0;
+    int count = n / (int)sizeof(pid_t);
+    int out = 0;
+    for (int i = 0; i < count; i++) {
+        if (pids[i] > 0) pids[out++] = pids[i];
+    }
+    return out;
+}
+
+pid_t ch_parent_pid(pid_t pid) {
+    struct proc_bsdshortinfo info;
+    int n = proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, sizeof(info));
+    if (n != (int)sizeof(info)) return -1;
+    return (pid_t)info.pbsi_ppid;
+}
+
+int ch_process_path(pid_t pid, char *buf, int size) {
+    int n = proc_pidpath(pid, buf, (uint32_t)size);
+    return n > 0 ? n : -1;
+}
+
+int ch_listening_ports(pid_t pid, int *ports, int max) {
+    int bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
+    if (bytes <= 0) return 0;
+    struct proc_fdinfo fds[1024];
+    if (bytes > (int)sizeof(fds)) bytes = (int)sizeof(fds);
+    bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, bytes);
+    if (bytes <= 0) return 0;
+    int nfds = bytes / (int)sizeof(struct proc_fdinfo);
+    int out = 0;
+    for (int i = 0; i < nfds && out < max; i++) {
+        if (fds[i].proc_fdtype != PROX_FDTYPE_SOCKET) continue;
+        struct socket_fdinfo si;
+        int r = proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &si, sizeof(si));
+        if (r != (int)sizeof(si)) continue;
+        if (si.psi.soi_kind != SOCKINFO_TCP) continue;
+        if (si.psi.soi_proto.pri_tcp.tcpsi_state != TSI_S_LISTEN) continue;
+        int port = ntohs((uint16_t)si.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
+        ports[out++] = port;
+    }
+    return out;
+}
+
+#else
+// The Linux build of the core tests does not use these.
+int ch_sandbox_denies_read(pid_t pid, const char *path) { (void)pid; (void)path; return -1; }
+int ch_is_sandboxed(pid_t pid) { (void)pid; return -1; }
+int ch_list_user_pids(pid_t *pids, int max) { (void)pids; (void)max; return 0; }
+pid_t ch_parent_pid(pid_t pid) { (void)pid; return -1; }
+int ch_process_path(pid_t pid, char *buf, int size) { (void)pid; (void)buf; (void)size; return -1; }
+int ch_listening_ports(pid_t pid, int *ports, int max) { (void)pid; (void)ports; (void)max; return 0; }
+#endif
