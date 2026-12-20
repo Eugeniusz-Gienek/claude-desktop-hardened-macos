@@ -3,62 +3,77 @@
 //
 // Inside the sandbox Claude cannot update itself: its updater runs as a
 // launchd job and writes to /Applications, both of which the sandbox refuses.
-// The manager does it instead, outside the sandbox: it downloads Anthropic's
-// disk image, checks the app in it (Anthropic's Developer ID, notarized by
-// Apple, a newer version), and replaces the installed app while Claude is
-// not running.
+// The manager does it instead, outside the sandbox. It reads Anthropic's
+// release feed for macOS (the feed Claude's own updater and Homebrew use),
+// downloads the app archive from Anthropic's download server, checks the app
+// in it (Anthropic's Developer ID, notarized by Apple, a newer version), and
+// replaces the installed app while Claude is not running.
 
 import Foundation
 
 enum Updater {
-    static let latestURL = URL(string: "https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect")!
+    static let feedURL = URL(string: "https://downloads.claude.ai/releases/darwin/universal/RELEASES.json")!
+    /// Archives are accepted from this server only.
+    static let downloadHost = "downloads.claude.ai"
 
     struct Latest {
+        let version: String
         let url: URL
-        let version: String?
+        let published: String?
     }
 
-    /// Asks where the latest disk image is, without downloading it.
+    /// Reads the release feed: the current version and its archive.
     static func checkLatest(completion: @escaping (Result<Latest, Error>) -> Void) {
-        let session = URLSession(configuration: .ephemeral, delegate: NoRedirectDelegate(), delegateQueue: nil)
-        var req = URLRequest(url: latestURL)
-        req.httpMethod = "HEAD"
+        var req = URLRequest(url: feedURL)
         req.timeoutInterval = 30
-        session.dataTask(with: req) { _, resp, err in
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: .ephemeral)
+        session.dataTask(with: req) { data, resp, err in
             defer { session.finishTasksAndInvalidate() }
             if let e = err { completion(.failure(e)); return }
-            guard let http = resp as? HTTPURLResponse else { completion(.failure(HardenedError("no answer"))); return }
-            if let loc = http.value(forHTTPHeaderField: "Location"), let u = URL(string: loc, relativeTo: latestURL)?.absoluteURL {
-                completion(.success(Latest(url: u, version: version(in: u.absoluteString))))
-            } else if (200..<300).contains(http.statusCode) {
-                completion(.success(Latest(url: latestURL, version: nil)))
-            } else {
-                completion(.failure(HardenedError("the download page answered \(http.statusCode)")))
+            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode), let d = data else {
+                completion(.failure(HardenedError("the release feed answered \((resp as? HTTPURLResponse)?.statusCode ?? 0)")))
+                return
             }
+            completion(parseFeed(d))
         }.resume()
     }
 
-    /// A version number such as 1.2.3 (or 1.12345.6) in a download address.
-    static func version(in text: String) -> String? {
-        guard let r = text.range(of: #"[0-9]+\.[0-9]+\.[0-9]+"#, options: .regularExpression) else { return nil }
-        return String(text[r])
+    /// {"currentRelease": "1.2.3", "releases": [{"version": "1.2.3",
+    ///  "updateTo": {"version": "1.2.3", "url": "https://…/Claude-….zip", "pub_date": "…"}}]}
+    static func parseFeed(_ data: Data) -> Result<Latest, Error> {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let current = obj["currentRelease"] as? String,
+              let releases = obj["releases"] as? [[String: Any]] else {
+            return .failure(HardenedError("the release feed has an unknown format"))
+        }
+        let entry = releases.first { ($0["version"] as? String) == current } ?? releases.last
+        guard let update = entry?["updateTo"] as? [String: Any],
+              let urlText = update["url"] as? String, let url = URL(string: urlText) else {
+            return .failure(HardenedError("the release feed names no archive for \(current)"))
+        }
+        guard url.scheme == "https", url.host == downloadHost, url.pathExtension == "zip" else {
+            return .failure(HardenedError("the release feed points to an unexpected address: \(urlText)"))
+        }
+        return .success(Latest(version: (update["version"] as? String) ?? current, url: url,
+                               published: update["pub_date"] as? String))
     }
 
     enum Step { case downloading(Int64, Int64), checking, installing }
 
     struct Downloaded {
-        let dmg: String
-        let mountPoint: String
-        let appInImage: String
+        let archive: String
+        let folder: String
+        let appInArchive: String
         let info: ClaudeAppInfo
         let signature: String
     }
 
-    /// Downloads and mounts the disk image and checks the app inside.
-    static func download(teamID: String, paths: Paths, progress: @escaping (Step) -> Void,
+    /// Downloads and unpacks the archive and checks the app inside.
+    static func download(_ latest: Latest, teamID: String, paths: Paths, progress: @escaping (Step) -> Void,
                          completion: @escaping (Result<Downloaded, Error>) -> Void) {
         try? FileSystem.makePrivateDirectory(paths.updatesDir)
-        let dest = paths.updatesDir + "/Claude.dmg"
+        let dest = paths.updatesDir + "/Claude.zip"
         try? FileManager.default.removeItem(atPath: dest)
         var finished = false
         let delegate = DownloadDelegate(dest: dest, progress: progress) { err in
@@ -66,37 +81,37 @@ enum Updater {
             finished = true
             if let e = err { completion(.failure(e)); return }
             progress(.checking)
-            completion(mountAndCheck(dmg: dest, teamID: teamID, paths: paths))
+            completion(unpackAndCheck(archive: dest, teamID: teamID, paths: paths))
         }
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        session.downloadTask(with: latestURL).resume()
+        session.downloadTask(with: latest.url).resume()
         session.finishTasksAndInvalidate()
     }
 
-    static func mountAndCheck(dmg: String, teamID: String, paths: Paths) -> Result<Downloaded, Error> {
-        let mount = paths.updatesDir + "/mount"
-        _ = Shell.run("/usr/bin/hdiutil", ["detach", "-force", mount], timeout: 60)
-        try? FileManager.default.createDirectory(atPath: mount, withIntermediateDirectories: true)
-        let a = Shell.run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount, dmg], timeout: 300)
-        guard a.ok else { return .failure(HardenedError("cannot open the disk image: \(a.stderr)")) }
-        guard let name = (try? FileManager.default.contentsOfDirectory(atPath: mount))?.first(where: { $0.hasSuffix(".app") }) else {
-            detach(mount)
-            return .failure(HardenedError("no app in the disk image"))
+    static func unpackAndCheck(archive: String, teamID: String, paths: Paths) -> Result<Downloaded, Error> {
+        let folder = paths.updatesDir + "/unpacked"
+        try? FileManager.default.removeItem(atPath: folder)
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let x = Shell.run("/usr/bin/ditto", ["-x", "-k", archive, folder], timeout: 600)
+        guard x.ok else { return .failure(HardenedError("cannot unpack the update: \(x.stderr)")) }
+        guard let name = (try? FileManager.default.contentsOfDirectory(atPath: folder))?.first(where: { $0.hasSuffix(".app") }) else {
+            return .failure(HardenedError("no app in the update archive"))
         }
-        let app = mount + "/" + name
+        let app = folder + "/" + name
         do {
             let info = try ClaudeAppInfo.read(app)
             let sig = Signature.verify(app: app, teamID: teamID, deep: true)
-            guard sig.ok else { detach(mount); return .failure(HardenedError(sig.message)) }
-            return .success(Downloaded(dmg: dmg, mountPoint: mount, appInImage: app, info: info, signature: sig.message))
+            guard sig.ok else { return .failure(HardenedError(sig.message)) }
+            return .success(Downloaded(archive: archive, folder: folder, appInArchive: app, info: info, signature: sig.message))
         } catch {
-            detach(mount)
             return .failure(error)
         }
     }
 
-    static func detach(_ mount: String) {
-        _ = Shell.run("/usr/bin/hdiutil", ["detach", "-force", mount], timeout: 60)
+    /// Removes a downloaded update that is not installed.
+    static func discard(_ d: Downloaded) {
+        try? FileManager.default.removeItem(atPath: d.folder)
+        try? FileManager.default.removeItem(atPath: d.archive)
     }
 
     /// Replaces the installed app with the checked one. Claude must not run.
@@ -107,9 +122,9 @@ enum Updater {
         do {
             try fm.moveItem(atPath: installed, toPath: old)
         } catch {
-            return .failure(HardenedError("cannot replace \(installed) (\(error.localizedDescription)). macOS may need your permission: System Settings > Privacy & Security > App Management > Claude Hardened. Or install the update yourself from the opened disk image."))
+            return .failure(HardenedError("cannot replace \(installed) (\(error.localizedDescription)). macOS may need your permission: System Settings > Privacy & Security > App Management > Claude Hardened. Or install the update yourself: drag the checked Claude app shown in Finder to the Applications folder."))
         }
-        let c = Shell.run("/usr/bin/ditto", [d.appInImage, installed], timeout: 600)
+        let c = Shell.run("/usr/bin/ditto", [d.appInArchive, installed], timeout: 600)
         let check = c.ok ? Signature.verify(app: installed, teamID: teamID, deep: true) : Signature.Result(ok: false, message: c.stderr, teamID: nil)
         if !check.ok {
             try? fm.removeItem(atPath: installed)
@@ -117,21 +132,12 @@ enum Updater {
             return .failure(HardenedError("the update could not be installed: \(check.message)"))
         }
         try? fm.removeItem(atPath: old)
-        detach(d.mountPoint)
-        try? fm.removeItem(atPath: d.dmg)
+        discard(d)
         return .success(d.info.versionText)
     }
 }
 
-/// Stops at the first redirect, to read where the latest disk image is.
-private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
-/// Saves the downloaded disk image and reports progress.
+/// Saves the downloaded archive and reports progress.
 private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     let dest: String
     let progress: (Updater.Step) -> Void
@@ -149,14 +155,14 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            done(HardenedError("the download answered \(http.statusCode)"))
+            return
+        }
         do {
             try FileManager.default.moveItem(at: location, to: URL(fileURLWithPath: dest))
         } catch {
             done(error)
-            return
-        }
-        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            done(HardenedError("the download answered \(http.statusCode)"))
             return
         }
         done(nil)

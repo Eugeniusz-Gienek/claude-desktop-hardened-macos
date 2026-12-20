@@ -4,23 +4,44 @@
 # Used by the GitHub workflow; on your own Mac, install Claude from
 # claude.ai/download instead.
 #
+# The archive comes from Anthropic's release feed for macOS, the feed that
+# Claude's own updater and Homebrew use. claude.ai's download page is behind
+# a bot check that refuses build machines.
+#
 #   scripts/fetch-claude.sh
 set -euo pipefail
-url=https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect
+feed=https://downloads.claude.ai/releases/darwin/universal/RELEASES.json
 team=Q6L2SF6YDW
 work=$(mktemp -d)
-trap 'hdiutil detach -force "${work}/mnt" >/dev/null 2>&1 || true; rm -rf "${work}"' EXIT
+trap 'rm -rf "${work}"' EXIT
+get() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 "$@"; }
 
-echo "== where the latest Claude disk image is"
-curl -sSI "${url}" | grep -iE '^(HTTP|location)' || true
+echo "== release feed"
+get -o "${work}/releases.json" "${feed}"
+read -r version url < <(python3 - "${work}/releases.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+cur = d["currentRelease"]
+entry = next((r for r in d["releases"] if r.get("version") == cur), d["releases"][-1])
+print(cur, entry["updateTo"]["url"])
+PY
+)
+echo "current release: ${version}"
+echo "archive: ${url}"
+case "${url}" in
+	https://downloads.claude.ai/*.zip) ;;
+	*) echo "unexpected archive address" >&2; exit 1 ;;
+esac
+
 echo "== downloading"
-curl -fsSL --retry 3 -o "${work}/Claude.dmg" "${url}"
-ls -l "${work}/Claude.dmg"
-mkdir "${work}/mnt"
-hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "${work}/mnt" "${work}/Claude.dmg" >/dev/null
-src="${work}/mnt/Claude.app"
-[[ -d ${src} ]] || { ls -la "${work}/mnt"; echo "no Claude.app in the disk image" >&2; exit 1; }
+get -o "${work}/Claude.zip" "${url}"
+ls -l "${work}/Claude.zip"
+mkdir "${work}/x"
+ditto -x -k "${work}/Claude.zip" "${work}/x"
+src="${work}/x/Claude.app"
+[[ -d ${src} ]] || { ls -la "${work}/x"; echo "no Claude.app in the archive" >&2; exit 1; }
 
+echo "== checking"
 req="anchor apple generic and identifier \"com.anthropic.claudefordesktop\" and certificate leaf[subject.OU] = \"${team}\""
 codesign --verify --deep --strict "-R=${req}" "${src}"
 spctl --assess --type execute -vv "${src}"

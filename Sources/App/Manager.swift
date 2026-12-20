@@ -835,15 +835,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self = self else { return }
                 switch result {
                 case .success(let latest):
-                    if let v = latest.version, ClaudeAppInfo.isNewer(v, than: info.version) {
-                        self.updateAvailable = v
-                        Log.launcher.write("Claude \(v) is available (installed: \(info.versionText))")
-                        self.notice("Claude Hardened", "Claude \(v) is available. Choose Update Claude in the shield menu to install it.")
+                    if ClaudeAppInfo.isNewer(latest.version, than: info.version) {
+                        self.updateAvailable = latest.version
+                        Log.launcher.write("Claude \(latest.version) is available (installed: \(info.versionText))")
+                        self.notice("Claude Hardened", "Claude \(latest.version) is available. Choose Update Claude in the shield menu to install it.")
                     } else if !quiet {
-                        let text = latest.version.map { "The latest Claude is \($0); you have \(info.versionText)." }
-                            ?? "The download page does not show its version. Update Claude anyway? It is downloaded and checked first, and installed only if it is newer."
-                        let r = UI.alert("Claude updates", text, buttons: latest.version == nil ? ["Download and Check", "Cancel"] : ["OK"], style: .informational)
-                        if latest.version == nil && r == 0 { self.updateClaude() }
+                        UI.alert("Claude is up to date", "The latest Claude is \(latest.version); you have \(info.versionText).", style: .informational)
                     }
                 case .failure(let e):
                     Log.launcher.write("update check failed: \(e.localizedDescription)")
@@ -854,15 +851,39 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateClaude() {
-        guard let s = settings, let ses = session, updateState == nil else { return }
-        updateState = "Downloading the Claude update…"
-        Updater.download(teamID: s.teamID, paths: paths, progress: { [weak self] step in
+        guard settings != nil, session != nil, updateState == nil else { return }
+        updateState = "Checking for the Claude update…"
+        Updater.checkLatest { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .failure(let e):
+                    self.updateState = nil
+                    Log.launcher.write("update check failed: \(e)")
+                    UI.alert("Cannot check for updates", "\(e)")
+                case .success(let latest):
+                    self.downloadUpdate(latest)
+                }
+            }
+        }
+    }
+
+    private func downloadUpdate(_ latest: Updater.Latest) {
+        guard let s = settings, let ses = session else { updateState = nil; return }
+        guard ClaudeAppInfo.isNewer(latest.version, than: ses.app.version) else {
+            updateState = nil
+            updateAvailable = nil
+            UI.alert("Claude is up to date", "The latest Claude is \(latest.version); you have \(ses.app.versionText).", style: .informational)
+            return
+        }
+        updateState = "Downloading Claude \(latest.version)…"
+        Updater.download(latest, teamID: s.teamID, paths: paths, progress: { [weak self] step in
             DispatchQueue.main.async {
                 switch step {
                 case .downloading(let done, let total):
-                    self?.updateState = total > 0 ? "Downloading the Claude update… \(done * 100 / total)%" : "Downloading the Claude update…"
-                case .checking: self?.updateState = "Checking the Claude update…"
-                case .installing: self?.updateState = "Installing the Claude update…"
+                    self?.updateState = total > 0 ? "Downloading Claude \(latest.version)… \(done * 100 / total)%" : "Downloading Claude \(latest.version)…"
+                case .checking: self?.updateState = "Checking Claude \(latest.version)…"
+                case .installing: self?.updateState = "Installing Claude \(latest.version)…"
                 }
             }
         }, completion: { [weak self] result in
@@ -875,7 +896,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     UI.alert("The update could not be downloaded or checked", "\(e)")
                 case .success(let d):
                     guard ClaudeAppInfo.isNewer(d.info.version, than: ses.app.version) else {
-                        Updater.detach(d.mountPoint)
+                        Updater.discard(d)
                         self.updateAvailable = nil
                         UI.alert("Claude is up to date", "The download is Claude \(d.info.versionText); you have \(ses.app.versionText).", style: .informational)
                         return
@@ -883,7 +904,7 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     Log.launcher.write("update checked: Claude \(d.info.versionText), \(d.signature)")
                     let r = UI.alert("Install Claude \(d.info.versionText)?", "The update is Anthropic's signed and notarized app. Claude quits, is replaced and starts again in the sandbox.",
                                      buttons: ["Install and Restart", "Cancel"], style: .informational)
-                    guard r == 0 else { Updater.detach(d.mountPoint); return }
+                    guard r == 0 else { Updater.discard(d); return }
                     self.pendingInstall = d
                     if ses.running { ses.requestQuit() } else { self.sessionEnded(0) }
                 }
@@ -904,8 +925,8 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     Log.launcher.write("Claude updated to \(v)")
                 case .failure(let e):
                     Log.launcher.write("update not installed: \(e)")
-                    NSWorkspace.shared.open(URL(fileURLWithPath: d.dmg))
-                    UI.alert("The update was not installed", "\(e)\n\nThe checked disk image is opened: drag Claude to the Applications folder and replace the old one, then Claude starts again.")
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: d.appInArchive)])
+                    UI.alert("The update was not installed", "\(e)\n\nThe checked Claude app is shown in Finder: drag it to the Applications folder and replace the old one, then open Claude Hardened again.")
                 }
                 self.begin()
             }

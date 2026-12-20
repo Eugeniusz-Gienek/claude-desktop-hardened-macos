@@ -705,15 +705,16 @@ cannot start the virtual machine.</p>
 <p>Inside the sandbox Claude cannot update itself: its updater runs as a
 launchd job and writes to <em>/Applications</em>, both of which the
 sandbox refuses. Claude Hardened checks once a day whether a newer
-Claude is available (<strong>CLAUDE_UPDATES</strong>) and shows
+Claude is available (<strong>CLAUDE_UPDATES</strong>), using Anthropic’s
+release feed for macOS (the feed Claude’s own updater uses), and shows
 <strong>Update Claude</strong> in the shield menu. The update is
-downloaded from Anthropic, checked (Anthropic’s Developer ID, notarized
-by Apple, a newer version), and installed while Claude is not running;
-then Claude starts again in the sandbox. If macOS does not let Claude
-Hardened replace the app (System Settings &gt; Privacy &amp; Security
-&gt; App Management), the checked disk image is opened for you to drag
-Claude to Applications. An app installed by your IT department may be
-updated by them instead.</p>
+downloaded from Anthropic’s download server, checked (Anthropic’s
+Developer ID, notarized by Apple, a newer version), and installed while
+Claude is not running; then Claude starts again in the sandbox. If macOS
+does not let Claude Hardened replace the app (System Settings &gt;
+Privacy &amp; Security &gt; App Management), the checked app is shown in
+Finder for you to drag to Applications. An app installed by your IT
+department may be updated by them instead.</p>
 <p>Before every start, Claude Hardened checks Anthropic’s signature on
 the installed app. It also compares the parts of the app that macOS can
 start outside the sandbox (URL schemes, document types, login items,

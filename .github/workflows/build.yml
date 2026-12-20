@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: swift:6.1-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Tools for the tests
         run: apt-get update -qq && apt-get install -y -qq curl python3 >/dev/null
       - name: Core tests, app type check
@@ -40,7 +40,7 @@ jobs:
       HAS_SIGNING: ${{ secrets.APPLE_DEVELOPER_ID_P12 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_NOTARY_KEY_P8 != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Tools
@@ -86,7 +86,7 @@ jobs:
           for f in build/*.dmg; do scripts/notarize.sh "$f"; done
           rm -f "$CH_NOTARY_KEY"
           ( cd build && for f in *.dmg *.zip; do shasum -a 256 "$f"; done >SHA256SUMS )
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: claude-hardened
           path: |
@@ -101,12 +101,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-26]
+        # GitHub retired its macOS 14 machines on November 2, 2026; the app
+        # itself still supports macOS 13 and 14, untested here.
+        os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
         with:
           name: claude-hardened
           path: dist
@@ -127,7 +129,7 @@ jobs:
           "/Applications/Claude Hardened.app/Contents/MacOS/claude-hardened" smoke-test --seconds 90 --report smoke-report
       - name: Reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reports-${{ matrix.os }}
           path: |
@@ -143,7 +145,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: claude-hardened
           path: dist

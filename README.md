@@ -59,7 +59,7 @@ The workflow in `.github/workflows/build.yml` builds, tests and publishes the ap
 3. **What runs:**
    - *Core tests and type check (Linux)*: the unit tests and the type check of the macOS sources.
    - *Build the app (macOS 15)*: the core tests on macOS, then the universal app, the disk image and the zip file. They appear as the artifact **claude-hardened** on the run's page.
-   - *Sandbox tests (macOS 14, 15 and 26)*: each installs Claude Hardened and the official Claude app, then runs `scripts/policy-tests.sh` (about 40 checks of what the sandbox allows and refuses) and a smoke test that starts Claude in the sandbox for 90 seconds and checks that it stays up and reaches Anthropic through the filter. The reports (artifacts **reports-macos-NN**) list every operation the sandbox refused; they are the basis for adjusting the profile.
+   - *Sandbox tests (macOS 15 and 26)*: each installs Claude Hardened and the official Claude app (from Anthropic's release feed, after checking its signature), then runs `scripts/policy-tests.sh` (about 40 checks of what the sandbox allows and refuses) and a smoke test that starts Claude in the sandbox for 90 seconds and checks that it stays up and reaches Anthropic through the filter. GitHub no longer offers macOS 13 or 14 machines, so those versions are supported but not tested automatically. The reports (artifacts **reports-macos-NN**) list every operation the sandbox refused; they are the basis for adjusting the profile.
 4. **Publish a release** by pushing a version tag:
 
        git tag v0.1.0
