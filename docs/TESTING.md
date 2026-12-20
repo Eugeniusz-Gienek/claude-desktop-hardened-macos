@@ -44,6 +44,7 @@ Please note the macOS version (Apple menu > About This Mac) and whether the Mac 
 3. If you use MCP servers: add one as usual (Settings > Developer, or the configuration file). Note that the configuration now lives in Claude's own home folder (**Open Claude's Home Folder** in the shield menu). Expected: the server starts; servers that need the internet reach it.
 4. Ask Claude Code to start a small web server in the workspace and fetch a page from it (for example `python3 -m http.server 8765` in the background, then `curl http://127.0.0.1:8765/`). Expected: works. If your projects have tests that start servers, run one.
 5. Ask Claude Code to run `open -a Calculator`. Expected: refused; Calculator does not start.
+6. Note any message "A program wanted a terminal" from the shield, with what you were doing at the time. Pseudo-terminals are off by default (see "Terminals" in the documentation); this shows whether your work needs them.
 
 ## 5. Cowork
 

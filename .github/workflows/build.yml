@@ -105,14 +105,17 @@ jobs:
         # itself still supports macOS 13 and 14, untested here.
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
+      - name: Mark the start (crash reports and refusals are collected from here)
+        run: touch "$RUNNER_TEMP/job-start"
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
           name: claude-hardened
           path: dist
       - name: Install Claude Hardened
+        id: app
         run: |
           dmg=$(find dist -name '*.dmg' | head -1)
           mnt=$(mktemp -d)
@@ -121,12 +124,23 @@ jobs:
           hdiutil detach "$mnt"
           sw_vers
       - name: Install the official Claude app
+        id: claude
         run: scripts/fetch-claude.sh
+      # The next steps run even when an earlier one fails, so that one run
+      # shows everything: rules, Claude itself, and the diagnosis.
       - name: Sandbox rules (policy tests)
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && steps.claude.outcome == 'success' }}
         run: scripts/policy-tests.sh "/Applications/Claude Hardened.app" policy-report.txt
       - name: Claude in the sandbox (smoke test)
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && steps.claude.outcome == 'success' }}
         run: |
           "/Applications/Claude Hardened.app/Contents/MacOS/claude-hardened" smoke-test --seconds 90 --report smoke-report
+      - name: Diagnosis (which rule breaks which program; information only)
+        if: ${{ !cancelled() && steps.app.outcome == 'success' && steps.claude.outcome == 'success' }}
+        timeout-minutes: 35
+        run: |
+          python3 -I scripts/sandbox-diagnose.py --app "/Applications/Claude Hardened.app" \
+            --report diagnose-report.txt --crash-dir crash-reports --since-file "$RUNNER_TEMP/job-start"
       - name: Reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -135,6 +149,8 @@ jobs:
           path: |
             policy-report*
             smoke-report
+            diagnose-report.txt
+            crash-reports
           if-no-files-found: ignore
 
   release:

@@ -256,6 +256,13 @@ func testSharePlanAndProfile() {
         check(profile.contains("(deny file-read-data (literal \"/private/var/empty/.claude-hardened-abc123\"))"), "marker")
         check(profile.contains("(subpath \"\(paths.state)\")"), "state protected")
         check(!profile.contains("xpc-service-name"), "cowork allowed by default")
+        check(profile.contains("(deny file-read* file-write* (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\"))")
+              && !profile.contains("(allow file-write* (literal \"/dev/ptmx\")"), "no terminals by default")
+        check(profile.contains("(deny file-read* file-write* (regex #\"^/dev/(bpf|nsmb)\"))"), "packet capture and SMB devices denied")
+        check(profile.contains("(deny file-mount)"), "mounting denied")
+        check(profile.contains("(deny mach-task-name)"), "task name ports denied")
+        check(profile.range(of: "(deny file-read* file-write* (literal \"/dev/ptmx\")")!.lowerBound
+              > profile.range(of: "(allow file-write* (literal \"/dev/null\")")!.lowerBound, "terminal rule after device writes")
         check(balanced(profile), "parentheses balanced")
         check(profile.range(of: "(deny lsopen)")!.lowerBound > profile.range(of: "(allow default)")!.lowerBound, "deny after allow default")
 
@@ -273,6 +280,7 @@ func testSharePlanAndProfile() {
         "CLAUDE_PROGRAMS=deny\nCLAUDE_PROGRAMS_DENY=( ssh curl )", "CLAUDE_MACH_FILTER=0\nCLAUDE_PREFERENCES_FILTER=0\nCLAUDE_PROCESS_ISOLATION=0",
         "CLAUDE_MACH_ALLOW=( com.example.ime com.example.other.* )\nCLAUDE_UNIX_SOCKETS_ALLOW=( /tmp/x.sock )\nCLAUDE_PRINTING=1",
         "CLAUDE_PROFILE_EXTRA=( '(deny file-read* (subpath \"/opt\"))' )\nCLAUDE_APPLE_EVENTS=1\nCLAUDE_CAMERA=1",
+        "CLAUDE_TERMINALS=1",
     ]
     for v in variants {
         (paths, s) = settingsFor(home: home, extra: v + "\n")
@@ -285,6 +293,10 @@ func testSharePlanAndProfile() {
         if v.hasPrefix("CLAUDE_SANDBOX_PORTS") { check(prof.contains("(allow network-outbound (remote ip \"localhost:*\"))") && !prof.contains("localhost:3000"), "all ports") }
         if v.hasPrefix("CLAUDE_COWORK=0") { check(prof.contains("xpc-service-name \"com.apple.Virtualization.VirtualMachine\""), "cowork denied") }
         if v.hasPrefix("CLAUDE_MACH_FILTER=0") { check(!prof.contains("mach-lookup (global-name-regex #\"^\")") && !prof.contains("user-preference-write") && !prof.contains("(deny signal)"), "filters off") }
+        if v.hasPrefix("CLAUDE_TERMINALS=1") {
+            check(prof.contains("(allow file-write* (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\"))")
+                  && !prof.contains("(deny file-read* file-write* (literal \"/dev/ptmx\")"), "terminals allowed")
+        }
         if v.hasPrefix("CLAUDE_MACH_ALLOW") { check(prof.contains("(global-name \"com.example.ime\")") && prof.contains("(global-name-regex #\"^com\\.example\\.other\\.\")"), "mach allow entries") }
     }
 

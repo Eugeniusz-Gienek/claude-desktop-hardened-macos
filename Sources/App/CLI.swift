@@ -213,11 +213,17 @@ enum CLI {
                 }
                 i += 1
             }
-            let r = ses.runInSandbox(Array(args[(dash + 1)...]))
+            let argv = Array(args[(dash + 1)...])
+            let r = ses.runInSandbox(argv)
             FileHandle.standardOutput.write(r.stdout)
             FileHandle.standardError.write(Data(r.stderr.utf8))
+            // A program that crashes prints nothing itself; say how it ended,
+            // so a crash is not mistaken for a refusal.
+            if r.signal != 0 || r.timedOut {
+                FileHandle.standardError.write(Data("probe: \(argv[0]) ended: \(r.ending)\n".utf8))
+            }
             ses.detach()
-            return r.status
+            return r.timedOut ? 124 : r.status
         } catch {
             return fail("\(error)")
         }

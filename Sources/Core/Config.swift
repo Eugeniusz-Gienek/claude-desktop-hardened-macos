@@ -47,6 +47,7 @@ enum SettingsSchema {
         SettingSpec(name: "CLAUDE_COWORK", isArray: false, defaultValue: "1"),
         SettingSpec(name: "CLAUDE_PRINTING", isArray: false, defaultValue: "0"),
         SettingSpec(name: "CLAUDE_SSH_AGENT", isArray: false, defaultValue: "0"),
+        SettingSpec(name: "CLAUDE_TERMINALS", isArray: false, defaultValue: "0"),
         // Programs
         SettingSpec(name: "CLAUDE_PROGRAMS", isArray: false, defaultValue: "all"),
         SettingSpec(name: "CLAUDE_PROGRAMS_PROFILE", isArray: false, defaultValue: "basic"),
@@ -107,6 +108,8 @@ struct Settings {
     var cowork: Bool
     var printing: Bool
     var sshAgent: Bool
+    /// Pseudo-terminals (/dev/ptmx, /dev/ttys*); also opens your terminal windows' devices.
+    var terminals: Bool
     var programs: ProgramsMode
     var programsProfile: String
     var programsAllow: [String]
@@ -291,6 +294,7 @@ enum ConfigLoader {
             appleEvents: try bool("CLAUDE_APPLE_EVENTS"),
             keychain: try bool("CLAUDE_KEYCHAIN"), cowork: try bool("CLAUDE_COWORK"),
             printing: try bool("CLAUDE_PRINTING"), sshAgent: try bool("CLAUDE_SSH_AGENT"),
+            terminals: try bool("CLAUDE_TERMINALS"),
             programs: try choice("CLAUDE_PROGRAMS", ProgramsMode.self, "all, allow or deny"),
             programsProfile: profile,
             programsAllow: array("CLAUDE_PROGRAMS_ALLOW"), programsDeny: array("CLAUDE_PROGRAMS_DENY"),

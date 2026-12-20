@@ -142,8 +142,23 @@ enum ProfileBuilder {
         }
         add(";; Devices that programs write to.")
         add("(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/random\")")
-        add("  (literal \"/dev/urandom\") (literal \"/dev/tty\") (literal \"/dev/ptmx\") (literal \"/dev/dtracehelper\")")
-        add("  (regex #\"^/dev/ttys[0-9]+$\") (regex #\"^/dev/fd/[0-9]+$\"))")
+        add("  (literal \"/dev/urandom\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\")")
+        add("  (regex #\"^/dev/fd/[0-9]+$\"))")
+        if s.terminals {
+            add(";; Pseudo-terminals (CLAUDE_TERMINALS=1). macOS cannot tell them from the")
+            add(";; terminals of your Terminal windows, which programs here can open too.")
+            add("(allow file-write* (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\"))")
+        } else {
+            add(";; No pseudo-terminals: they include the terminals of your Terminal windows,")
+            add(";; where a program could read what you type (CLAUDE_TERMINALS=0).")
+            add("(deny file-read* file-write* (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\"))")
+        }
+        add(";; No packet capture (Wireshark's helper opens these to your user) and no")
+        add(";; connections of the system's SMB client, which bypass the network filter.")
+        add("(deny file-read* file-write* (regex #\"^/dev/(bpf|nsmb)\"))")
+        add(";; No mounting: a mounted network share would bypass the network filter,")
+        add(";; and anything mounted appears outside the sandbox too.")
+        add("(deny file-mount)")
 
         // -------------------------------------------------------------- network
         section("network: \(s.network.rawValue)")
@@ -260,6 +275,8 @@ enum ProfileBuilder {
             add("(allow process-info* (target same-sandbox))")
             add("(deny mach-priv-task-port)")
             add("(allow mach-priv-task-port (target same-sandbox))")
+            add(";; Name ports of other processes (their memory use and running times).")
+            add("(deny mach-task-name)")
         }
 
         section("devices")

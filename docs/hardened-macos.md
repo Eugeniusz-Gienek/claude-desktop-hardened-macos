@@ -39,6 +39,7 @@ Hardened mode moves the decision about what the app may reach out of the app and
 | Chromium's own sandbox | kept (user namespaces nest) | usually off: macOS does not allow a sandbox inside a sandbox |
 | Machine identity | random host name, own machine ID | not hidden |
 | Process list | own PID namespace | other processes visible (names), but not signalled or inspected |
+| Terminals | own /dev/pts | none by default; with CLAUDE_TERMINALS=1 all, including those of your Terminal windows |
 | Updates | Portage, after signature checks | the manager downloads and checks Anthropic's disk image |
 
 # What the app can see
@@ -154,6 +155,8 @@ Programs that Claude Code may run from the standard folders (_/bin_, _/usr/bin_,
 **CLAUDE_PROGRAMS=deny**
 :   All programs except those in **CLAUDE_PROGRAMS_DENY**.
 
+Programs that run with administrator rights through the setuid bit, such as _ps_, _top_ and _sudo_, do not start inside the sandbox: macOS refuses them in every sandbox. _pgrep_ and _pkill_ work for the processes inside.
+
 The lists apply when Claude starts. Program lists are a convenience, not a security boundary: Claude Desktop contains a complete Node.js runtime, and programs can be copied or built inside the sandbox. The boundaries that hold are the files, network, services and devices described here.
 
 # Services of other programs, preferences and processes
@@ -169,6 +172,12 @@ The lists apply when Claude starts. Program lists are a convenience, not a secur
 
 **Processes**
 :   Programs inside cannot signal, inspect or take control of processes outside the sandbox (**CLAUDE_PROCESS_ISOLATION**). They can still see the names of other processes.
+
+**Terminals**
+:   Programs that need a pseudo-terminal (_script_, _expect_, terminal emulators) get none by default. macOS gives the terminals of your Terminal windows the same kind of device, so allowing new terminals (**CLAUDE_TERMINALS=1**) also lets programs in the sandbox open those and read what you type there, passwords included. Most tools, including Claude Code and MCP servers, use pipes and do not need a terminal. When a program asks for one, the shield shows a notice.
+
+**Mounting and network devices**
+:   Programs inside cannot mount anything: a network share mounted from inside would bypass the network filter, and every mount appears outside the sandbox too. The devices of packet capture (which Wireshark's helper opens to your user) and of the system's SMB client are not available.
 
 # Cowork
 
@@ -206,6 +215,7 @@ System defaults are built into the app; a system-wide file can be placed at _/Li
 | CLAUDE_COWORK | 1 | Cowork's virtual machine |
 | CLAUDE_PRINTING | 0 | The system's print service |
 | CLAUDE_SSH_AGENT | 0 | Your SSH agent |
+| CLAUDE_TERMINALS | 0 | Pseudo-terminals (see "Terminals") |
 | CLAUDE_PROGRAMS | all | Programs: all, allow or deny |
 | CLAUDE_PROGRAMS_PROFILE | basic | Base list for allow mode: basic, developer or none |
 | CLAUDE_PROGRAMS_ALLOW, CLAUDE_PROGRAMS_DENY | ( ) | Additional allowed or blocked program names |
@@ -272,6 +282,7 @@ The command line is the app's own program. To use it as **claude-sandbox**, link
 - Prompts for the microphone and for links come from macOS's log of refused operations, which only administrator accounts can follow. On other accounts, use the shield menu; the status window says when prompts are not available.
 - Live network grants work for programs that use the proxy settings (browsers, curl, git over HTTPS, Node.js with NODE_USE_ENV_PROXY, Python, most command-line tools). Other protocols to a local address, for example SSH to a server on your network, need a SOCKS-capable client or **CLAUDE_NETWORK=lan**.
 - UDP is not available inside the sandbox apart from name resolution; WebRTC uses the proxy.
+- Java ignores the proxy variables; Claude Hardened passes the proxy to Java programs through JAVA_TOOL_OPTIONS, which makes every Java program print a line "Picked up JAVA_TOOL_OPTIONS" when it starts.
 - File dialogs and drag and drop only reach the workspace folders.
 - The clipboard is shared, as with every Mac app: the app can read what you copy while it runs.
 - The names of other processes and this Mac's hardware and computer name are visible.

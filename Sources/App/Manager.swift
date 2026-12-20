@@ -585,6 +585,12 @@ final class Manager: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 lastAudit[key] = now
                 Log.audit.write("refused direct connection (not through the filter): \(d.process) \(d.detail)")
             }
+        case let op where op.hasPrefix("file-") && !s.terminals && (d.detail == "/dev/ptmx" || d.detail.hasPrefix("/dev/ttys")):
+            guard lastAudit["terminals"] == nil else { return }
+            lastAudit["terminals"] = now
+            Log.audit.write("refused a terminal: \(d.process) \(d.operation) \(d.detail) (CLAUDE_TERMINALS=0)")
+            notice("A program wanted a terminal",
+                   "\(d.process) tried to open a pseudo-terminal, which the sandbox refuses (CLAUDE_TERMINALS=0): macOS cannot tell new terminals from those of your Terminal windows. If the program needs one, set CLAUDE_TERMINALS=1 in your configuration and restart Claude.")
         default:
             break
         }

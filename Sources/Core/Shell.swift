@@ -7,8 +7,19 @@ struct CommandResult {
     let status: Int32
     let stdout: Data
     let stderr: String
+    /// The signal that ended the program (0: it exited by itself).
+    var signal: Int32 = 0
+    /// The program was stopped because it ran longer than allowed.
+    var timedOut = false
     var output: String { String(data: stdout, encoding: .utf8) ?? "" }
-    var ok: Bool { status == 0 }
+    var ok: Bool { status == 0 && signal == 0 && !timedOut }
+
+    /// How the program ended, for reports: "exit 0", "signal 5 (Trace/BPT trap)".
+    var ending: String {
+        if timedOut { return "stopped after the time limit" }
+        if signal != 0 { return "signal \(signal) (\(Shell.signalName(signal)))" }
+        return "exit \(status)"
+    }
 }
 
 /// Holds output read on another thread; read only after the group is done.
@@ -54,13 +65,23 @@ enum Shell {
         while p.isRunning && Date() < deadline {
             usleep(20_000)
         }
+        var timedOut = false
         if p.isRunning {
+            timedOut = true
             p.terminate()
         }
         p.waitUntilExit()
         group.wait()
-        return CommandResult(status: p.terminationStatus, stdout: outBox.data,
-                             stderr: String(data: errBox.data, encoding: .utf8) ?? "")
+        let signalled = p.terminationReason == .uncaughtSignal && !timedOut
+        return CommandResult(status: signalled ? 128 + p.terminationStatus : p.terminationStatus, stdout: outBox.data,
+                             stderr: String(data: errBox.data, encoding: .utf8) ?? "",
+                             signal: signalled ? p.terminationStatus : 0, timedOut: timedOut)
+    }
+
+    /// "Trace/BPT trap" for 5, as the shell would say it.
+    static func signalName(_ sig: Int32) -> String {
+        guard let s = strsignal(sig) else { return "signal \(sig)" }
+        return String(cString: s)
     }
 
     /// Quotes a string for display in a shell-like command line.

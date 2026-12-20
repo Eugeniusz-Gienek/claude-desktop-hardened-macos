@@ -370,6 +370,12 @@ approval in System Settings</td>
 <td>other processes visible (names), but not signalled or inspected</td>
 </tr>
 <tr class="even">
+<td>Terminals</td>
+<td>own /dev/pts</td>
+<td>none by default; with CLAUDE_TERMINALS=1 all, including those of
+your Terminal windows</td>
+</tr>
+<tr class="odd">
 <td>Updates</td>
 <td>Portage, after signature checks</td>
 <td>the manager downloads and checks Anthropic’s disk image</td>
@@ -653,6 +659,10 @@ extended with <strong>CLAUDE_PROGRAMS_ALLOW</strong>.
 All programs except those in <strong>CLAUDE_PROGRAMS_DENY</strong>.
 </dd>
 </dl>
+<p>Programs that run with administrator rights through the setuid bit,
+such as <em>ps</em>, <em>top</em> and <em>sudo</em>, do not start inside
+the sandbox: macOS refuses them in every sandbox. <em>pgrep</em> and
+<em>pkill</em> work for the processes inside.</p>
 <p>The lists apply when Claude starts. Program lists are a convenience,
 not a security boundary: Claude Desktop contains a complete Node.js
 runtime, and programs can be copied or built inside the sandbox. The
@@ -690,6 +700,23 @@ open it.
 Programs inside cannot signal, inspect or take control of processes
 outside the sandbox (<strong>CLAUDE_PROCESS_ISOLATION</strong>). They
 can still see the names of other processes.
+</dd>
+<dt><strong>Terminals</strong></dt>
+<dd>
+Programs that need a pseudo-terminal (<em>script</em>, <em>expect</em>,
+terminal emulators) get none by default. macOS gives the terminals of
+your Terminal windows the same kind of device, so allowing new terminals
+(<strong>CLAUDE_TERMINALS=1</strong>) also lets programs in the sandbox
+open those and read what you type there, passwords included. Most tools,
+including Claude Code and MCP servers, use pipes and do not need a
+terminal. When a program asks for one, the shield shows a notice.
+</dd>
+<dt><strong>Mounting and network devices</strong></dt>
+<dd>
+Programs inside cannot mount anything: a network share mounted from
+inside would bypass the network filter, and every mount appears outside
+the sandbox too. The devices of packet capture (which Wireshark’s helper
+opens to your user) and of the system’s SMB client are not available.
 </dd>
 </dl>
 <h1 id="cowork">Cowork</h1>
@@ -854,71 +881,76 @@ this Mac); “*” for all</td>
 <td>Your SSH agent</td>
 </tr>
 <tr class="odd">
+<td>CLAUDE_TERMINALS</td>
+<td>0</td>
+<td>Pseudo-terminals (see “Terminals”)</td>
+</tr>
+<tr class="even">
 <td>CLAUDE_PROGRAMS</td>
 <td>all</td>
 <td>Programs: all, allow or deny</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PROGRAMS_PROFILE</td>
 <td>basic</td>
 <td>Base list for allow mode: basic, developer or none</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PROGRAMS_ALLOW, CLAUDE_PROGRAMS_DENY</td>
 <td>( )</td>
 <td>Additional allowed or blocked program names</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PROGRAMS_BLOCKED</td>
 <td>open, osascript, launchctl, sudo, …</td>
 <td>Programs blocked in every mode</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_MACH_FILTER</td>
 <td>1</td>
 <td>Only Apple’s, Claude’s and listed services</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_MACH_ALLOW</td>
 <td>( )</td>
 <td>Additional service names, or prefixes ending in *</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_UNIX_SOCKETS_ALLOW</td>
 <td>( )</td>
 <td>Sockets of programs outside that the app may use</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_PREFERENCES_FILTER</td>
 <td>1</td>
 <td>The app changes only its own preferences</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PROCESS_ISOLATION</td>
 <td>1</td>
 <td>No signals or inspection of processes outside</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_CHROMIUM_SANDBOX</td>
 <td>auto</td>
 <td>Chromium’s own sandbox: auto, on or off</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_URL_HANDLER</td>
 <td>1</td>
 <td>claude:// links start Claude in the sandbox</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_NOTIFY_FIRST_START</td>
 <td>1</td>
 <td>Explanation at the first start</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>CLAUDE_PASS_ENV</td>
 <td>( )</td>
 <td>Environment variables passed in</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td>CLAUDE_APP_ARGS, CLAUDE_PROFILE_EXTRA</td>
 <td>( )</td>
 <td>Extra arguments for the app and extra profile lines</td>
@@ -1018,6 +1050,9 @@ for example SSH to a server on your network, need a SOCKS-capable client
 or <strong>CLAUDE_NETWORK=lan</strong>.</li>
 <li>UDP is not available inside the sandbox apart from name resolution;
 WebRTC uses the proxy.</li>
+<li>Java ignores the proxy variables; Claude Hardened passes the proxy
+to Java programs through JAVA_TOOL_OPTIONS, which makes every Java
+program print a line “Picked up JAVA_TOOL_OPTIONS” when it starts.</li>
 <li>File dialogs and drag and drop only reach the workspace
 folders.</li>
 <li>The clipboard is shared, as with every Mac app: the app can read

@@ -16,15 +16,34 @@ ch="${app}/Contents/MacOS/claude-hardened"
 
 failures=0
 : >"${report}"
+: >"${report}.stderr"
+errfile=$(mktemp)
 log() { printf '%s\n' "$*" | tee -a "${report}"; }
-probe() { "${ch}" probe "$@" 2>>"${report}.stderr"; }
+# Runs a command in the sandbox; its error output goes to the .stderr file
+# and, for the last probe, to ${errfile}.
+probe() {
+	"${ch}" probe "$@" 2>"${errfile}"
+	local st=$?
+	cat "${errfile}" >>"${report}.stderr"
+	return "${st}"
+}
 # expect allowed|denied NAME -- COMMAND...
+# A command that crashes counts as a failure in both directions: a crash is
+# neither the refusal nor the success the check is about.
 expect() {
 	local want=$1 name=$2
 	shift 3
-	if probe -- "$@" >/dev/null 2>&1; then got=allowed; else got=denied; fi
-	if [[ ${got} == "${want}" ]]; then log "PASS  ${name} (${got})"
-	else log "FAIL  ${name}: expected ${want}, got ${got}"; failures=$((failures + 1)); fi
+	printf '### %s: %s\n' "${name}" "$*" >>"${report}.stderr"
+	if probe -- "$@" >/dev/null; then got=allowed; else got=denied; fi
+	if grep -q '^probe: .* ended: ' "${errfile}"; then
+		log "FAIL  ${name}: the program crashed or hung ($(grep '^probe: ' "${errfile}" | head -1 | sed 's/^probe: //'))"
+		failures=$((failures + 1))
+	elif [[ ${got} == "${want}" ]]; then log "PASS  ${name} (${got})"
+	else
+		log "FAIL  ${name}: expected ${want}, got ${got}"
+		grep -v '^$' "${errfile}" | head -3 | sed 's/^/      /' | tee -a "${report}"
+		failures=$((failures + 1))
+	fi
 }
 experiment() { log "INFO  $*"; }
 
@@ -80,6 +99,10 @@ done <<'RULES'
 (deny device-microphone)
 (deny device-camera)
 (deny process-exec (literal "/usr/bin/open"))
+(deny mach-task-name)
+(deny file-mount)
+(deny file-read* file-write* (regex #"^/dev/(bpf|nsmb)"))
+(deny file-read* file-write* (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
 RULES
 
 log "== configuration and profile"
@@ -105,6 +128,9 @@ probe -- /bin/ln -s "${HOME}/ch-canary/secret.txt" "${HOME}/ClaudeWorkspace/sym"
 expect denied "read a hidden file through a symbolic link" -- /bin/cat "${HOME}/ClaudeWorkspace/sym"
 expect denied "read the launcher configuration" -- /bin/cat "${conf_dir}/hardened.conf"
 expect allowed "write in Claude's home folder" -- /usr/bin/touch "${conf_dir}/home/ch-test"
+if /usr/bin/script -q /dev/null /usr/bin/true </dev/null >/dev/null 2>&1; then
+	expect denied "open a new terminal (CLAUDE_TERMINALS=0)" -- /usr/bin/script -q /dev/null /usr/bin/true
+else experiment "script(1) does not run here even outside the sandbox; terminal check skipped"; fi
 
 log "== starting programs outside the sandbox"
 expect denied "run open (blocked program)" -- /usr/bin/open -a TextEdit
@@ -153,17 +179,44 @@ expect denied "UNIX socket of a program outside" -- /usr/bin/nc -U -w 2 "${HOME}
 kill ${sock_server} 2>/dev/null
 
 # A server inside the sandbox may bind all addresses but accepts only this Mac.
-probe -- /bin/sh -c 'python3 -m http.server 18082 --bind 0.0.0.0 --directory "$HOME" >/dev/null 2>&1 & srv=$!; sleep 10; kill $srv' >/dev/null 2>&1 &
+# Judged only when the server really listened (scripts/sandbox-diagnose.py
+# shows the details for every kind of address).
+# (probe passes output on only at the end, so the server reports through a
+# file in Claude's home folder.)
+srvlog="${conf_dir}/home/ch-test-server.log"
+rm -f "${srvlog}"
+pybin=$(command -v python3)
+probe -- "${pybin}" -I -c '
+import os, socket
+log = open(os.path.join(os.environ["HOME"], "ch-test-server.log"), "w", buffering=1)
+try:
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("0.0.0.0", 18082)); s.listen(8)
+except OSError as e:
+    log.write("bind-error %d\n" % e.errno); raise SystemExit(3)
+log.write("listening\n"); s.settimeout(12)
+while True:
+    try: c, a = s.accept(); c.sendall(b"HTTP/1.0 200 OK\r\n\r\nok"); c.close()
+    except socket.timeout: break
+    except OSError as e: log.write("accept-error %d\n" % e.errno)
+' >/dev/null &
 bindjob=$!
-sleep 4
-from_mac=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/ || true)
-experiment "server inside the sandbox on all addresses, reached from this Mac through 127.0.0.1: HTTP ${from_mac}"
-if [[ -n ${lan} ]]; then
-	if curl -s -m 3 -o /dev/null "http://${lan}:18082/"; then
-		log "FAIL  a server inside the sandbox accepted a connection through the network address ${lan}"; failures=$((failures + 1))
-	else log "PASS  a server inside the sandbox does not accept connections through the network address"; fi
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do grep -qs listening "${srvlog}" && break; sleep 0.5; done
+if grep -qs listening "${srvlog}"; then
+	from_mac=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/ || true)
+	if [[ ${from_mac} == 200 ]]; then log "PASS  a server inside the sandbox on all addresses is reachable from this Mac (127.0.0.1)"
+	else log "FAIL  a server inside the sandbox on all addresses is not reachable from this Mac through 127.0.0.1 (HTTP ${from_mac})"; failures=$((failures + 1)); fi
+	if [[ -n ${lan} ]]; then
+		if curl -s -m 3 -o /dev/null "http://${lan}:18082/"; then
+			log "FAIL  a server inside the sandbox accepted a connection through the network address ${lan}"; failures=$((failures + 1))
+		else log "PASS  a server inside the sandbox does not accept connections through the network address"; fi
+	fi
+else
+	log "FAIL  the test server did not start in the sandbox: $(tr '\n' ' ' <"${srvlog}" 2>/dev/null | head -c 200)"; failures=$((failures + 1))
 fi
 wait "${bindjob}"
+experiment "test server said: $(tr '\n' ' ' <"${srvlog}" 2>/dev/null | head -c 300)"
+rm -f "${srvlog}"
 
 log "== other processes"
 expect denied "signal a process outside the sandbox" -- /bin/kill -0 "${sleeper}"
@@ -178,7 +231,9 @@ for f in '(allow lsopen (appleevent-destination "com.apple.Safari"))' '(allow ls
 	else experiment "profile rule NOT accepted: ${f}"; fi
 done
 experiment "Spotlight finds the hidden canary: $(probe -- /usr/bin/mdfind -name ch-canary 2>/dev/null | head -3 | tr '\n' ' ')"
-experiment "processes visible to ps inside: $(probe -- /bin/ps -axo pid= 2>/dev/null | wc -l | tr -d ' ') (outside: $(ps -axo pid= | wc -l | tr -d ' '))"
+experiment "ps (a setuid program) inside: $(probe -- /bin/ps -p 1 >/dev/null 2>&1 && echo runs || echo refused)"
+experiment "processes pgrep sees inside: $(probe -- /usr/bin/pgrep . 2>/dev/null | wc -l | tr -d ' ') (outside: $(pgrep . | wc -l | tr -d ' '))"
+rm -f "${errfile}"
 
 log "== ${failures} failures"
 [[ ${failures} -eq 0 ]]

@@ -4,3 +4,6 @@ build/
 *.zip
 policy-report*
 smoke-report/
+__pycache__/
+diagnose-report.txt
+crash-reports/

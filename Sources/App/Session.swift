@@ -234,6 +234,14 @@ final class SandboxSession {
             env["CLAUDE_HARDENED_PROXY_PORT"] = String(p)
         }
         for k in settings.passEnv { if let v = pe[k] { env[k] = v } }
+        // Java ignores the proxy variables, and its IPv6 sockets reach
+        // 127.0.0.1 as ::ffff:127.0.0.1, which the sandbox does not count as
+        // this Mac's own address.
+        var java = ["-Djava.net.preferIPv4Stack=true"]
+        if let p = proxy?.port {
+            java += ["-Dhttp.proxyHost=127.0.0.1", "-Dhttp.proxyPort=\(p)", "-Dhttps.proxyHost=127.0.0.1", "-Dhttps.proxyPort=\(p)"]
+        }
+        env["JAVA_TOOL_OPTIONS"] = ([env["JAVA_TOOL_OPTIONS"]].compactMap { $0 }.filter { !$0.isEmpty } + java).joined(separator: " ")
         return env
     }
 
@@ -290,7 +298,10 @@ final class SandboxSession {
         p.standardOutput = out
         p.standardError = out
         p.terminationHandler = { [weak self] proc in
-            DispatchQueue.main.async { self?.childExited(proc.terminationStatus) }
+            let crashed = proc.terminationReason == .uncaughtSignal
+            if crashed { Log.launcher.write("Claude process ended by signal \(proc.terminationStatus) (\(Shell.signalName(proc.terminationStatus)))") }
+            let status = crashed ? 128 + proc.terminationStatus : proc.terminationStatus
+            DispatchQueue.main.async { self?.childExited(status) }
         }
         try p.run()
         process = p
